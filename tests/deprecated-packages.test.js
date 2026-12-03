@@ -90,6 +90,26 @@ describe('live npm deprecation metadata', () => {
     });
   });
 
+  it('retries temporary registry errors before checking manifest metadata', async () => {
+    const lock = { packages: { 'node_modules/sample': { version: '1.2.3' } } };
+    let calls = 0;
+    const result = await checkDeprecatedPackages(
+      lock,
+      async () => {
+        if (++calls === 1) {
+          return { ok: false, status: 429 };
+        }
+        if (calls === 2) {
+          throw new Error('connection reset by peer');
+        }
+        return manifest('sample', '1.2.3');
+      },
+      { delayMs: 0 }
+    );
+    expect(calls).toBe(3);
+    expect(result.errors).toEqual([]);
+  });
+
   it('fails closed on HTTP, network, JSON and version mismatch errors', async () => {
     const lock = {
       packages: Object.fromEntries(
@@ -112,7 +132,7 @@ describe('live npm deprecation metadata', () => {
     );
     expect(result.deprecated).toEqual([]);
     expect(result.errors.length).toBe(4);
-    expect(result.errors).toContain('http@1.2.3: registry returned HTTP 503');
+    expect(result.errors).toContain('http@1.2.3: HTTP 503');
     expect(result.errors).toContain('network@1.2.3: connection refused');
     expect(result.errors).toContain(
       'version@1.2.3: registry returned an unexpected package or version'

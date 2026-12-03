@@ -76,33 +76,118 @@ function invocationDiagnostics(invocation, file, runIndex) {
   return failures;
 }
 
-function checkRun(run, index, file) {
+function findingKey(ruleId, path, hash) {
+  return JSON.stringify([ruleId, path, hash]);
+}
+
+function loadAcceptedFindings(file) {
+  const entries = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(entries)) {
+    throw new Error('Accepted CodeQL findings must be an array');
+  }
+  const accepted = new Map();
+  for (const entry of entries) {
+    const fields = [
+      'ruleId',
+      'path',
+      'primaryLocationLineHash',
+      'alert',
+      'reason',
+    ];
+    if (
+      !fields.every(
+        (field) => typeof entry?.[field] === 'string' && entry[field].trim()
+      ) ||
+      !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/security\/code-scanning\/[1-9]\d*$/.test(
+        entry.alert
+      )
+    ) {
+      throw new Error('Malformed accepted CodeQL finding');
+    }
+    const key = findingKey(
+      entry.ruleId,
+      entry.path,
+      entry.primaryLocationLineHash
+    );
+    if (accepted.has(key)) {
+      throw new Error('Duplicate accepted CodeQL finding');
+    }
+    accepted.set(key, entry);
+  }
+  return accepted;
+}
+
+function describeFinding({ rule, path, line, hash, level, message }) {
+  return `${rule ?? 'unknown rule'} at ${path ?? 'unknown path'}:${line} (primaryLocationLineHash ${hash ?? 'missing'}) [${level ?? 'unspecified severity'}] ${message?.text ?? 'CodeQL finding'}`;
+}
+
+function checkFinding(finding, context, evidence) {
+  const {
+    ruleId: rule,
+    locations,
+    partialFingerprints,
+    level,
+    message,
+  } = finding ?? {};
+  const location = locations?.[0]?.physicalLocation;
+  const path = location?.artifactLocation?.uri;
+  const line = location?.region?.startLine ?? '?';
+  const hash = partialFingerprints?.primaryLocationLineHash;
+  if (rule) {
+    evidence.rules.add(rule);
+  }
+  const key = findingKey(rule, path, hash);
+  const entry = evidence.accepted.get(key);
+  if (entry) {
+    evidence.matched.add(key);
+    evidence.notice(
+      `::notice title=Accepted CodeQL finding::${quote(`${rule} at ${path}:${line} (${entry.alert}) ${entry.reason}`)}`
+    );
+    return [];
+  }
+  return [
+    `${context}: ${describeFinding({ rule, path, line, hash, level, message })}`,
+  ];
+}
+
+function validInvocations(invocations) {
+  return (
+    Array.isArray(invocations) &&
+    invocations.every((invocation) => invocation?.executionSuccessful === true)
+  );
+}
+
+function checkRun(run, index, file, evidence) {
+  const { tool, results, invocations = [] } = run ?? {};
+  const name = tool?.driver?.name;
   if (
-    typeof run?.tool?.driver?.name !== 'string' ||
-    !run.tool.driver.name.trim() ||
-    !Array.isArray(run.results) ||
-    (run.invocations !== undefined &&
-      (!Array.isArray(run.invocations) ||
-        run.invocations.some(
-          (invocation) => invocation?.executionSuccessful !== true
-        )))
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !Array.isArray(results) ||
+    !validInvocations(invocations)
   ) {
     throw new Error(
       `Invalid results/tool or unsuccessful invocation in run ${index}`
     );
   }
+  for (const component of [run.tool.driver, ...(run.tool.extensions ?? [])]) {
+    for (const rule of component.rules ?? []) {
+      if (rule?.id) {
+        evidence.rules.add(rule.id);
+      }
+    }
+  }
   return [
-    ...(run.invocations ?? []).flatMap((invocation) =>
+    ...invocations.flatMap((invocation) =>
       invocationDiagnostics(invocation, file, index)
     ),
-    ...run.results.map(
-      (finding) =>
-        `${file} run ${index}: ${finding?.ruleId ?? 'unknown rule'} [${finding?.level ?? 'unspecified severity'}] ${finding?.message?.text ?? 'CodeQL finding'}`
+    ...results.flatMap((finding) =>
+      checkFinding(finding, `${file} run ${index}`, evidence)
     ),
   ];
 }
 
-function checkReport(file) {
+function checkReport(file, evidence) {
   const report = JSON.parse(readFileSync(file, 'utf8'));
   if (
     report?.version !== '2.1.0' ||
@@ -113,14 +198,24 @@ function checkReport(file) {
   }
   return report.runs.flatMap((run, index) => {
     try {
-      return checkRun(run, index, file);
+      return checkRun(run, index, file, evidence);
     } catch (error) {
       return [`${file}: ${error.message}`];
     }
   });
 }
 
-export function checkCodeqlResults(directory, log = console.error) {
+export function checkCodeqlResults(
+  directory,
+  log = console.error,
+  { acceptedFile, notice = console.log } = {}
+) {
+  const evidence = {
+    accepted: acceptedFile ? loadAcceptedFindings(acceptedFile) : new Map(),
+    matched: new Set(),
+    rules: new Set(),
+    notice,
+  };
   const files = reportsIn(directory);
   if (!files.length) {
     throw new Error(`Missing CodeQL SARIF reports: ${directory}`);
@@ -128,9 +223,16 @@ export function checkCodeqlResults(directory, log = console.error) {
   const failures = [];
   for (const file of files) {
     try {
-      failures.push(...checkReport(file));
+      failures.push(...checkReport(file, evidence));
     } catch (error) {
       failures.push(`${file}: ${error.message}`);
+    }
+  }
+  for (const [key, entry] of evidence.accepted) {
+    if (evidence.rules.has(entry.ruleId) && !evidence.matched.has(key)) {
+      failures.push(
+        `Stale accepted CodeQL finding: ${entry.ruleId} at ${entry.path} (primaryLocationLineHash ${entry.primaryLocationLineHash})`
+      );
     }
   }
   for (const failure of failures) {
@@ -150,7 +252,14 @@ if (
 ) {
   try {
     console.log(
-      `CodeQL result gate: ${checkCodeqlResults(process.argv[2] || 'codeql-results')} clean report(s)`
+      `CodeQL result gate: ${checkCodeqlResults(
+        process.argv[2] || 'codeql-results',
+        console.error,
+        {
+          acceptedFile:
+            process.argv[3] || '.github/codeql/accepted-findings.json',
+        }
+      )} clean report(s)`
     );
   } catch (error) {
     console.error(quote(error.message));

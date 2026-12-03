@@ -51,8 +51,12 @@ describe('complete pipeline requirements', () => {
   });
   it('persists the link cache and uploads the report on failure', () => {
     const source = read('.github/workflows/links.yml');
-    expect(source).toContain('uses: actions/cache/restore@v5');
-    expect(source).toContain('uses: actions/cache/save@v5');
+    expect(source).toContain(
+      'uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    );
+    expect(source).toContain(
+      'uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    );
     expect(source).toContain(
       "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     );

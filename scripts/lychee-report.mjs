@@ -44,3 +44,10 @@ export function extractErrorsSection(content, kind = 'Errors') {
   }
   return section.join('\n');
 }
+
+// Angle brackets delimit Lychee autolinks. Bare URLs are supported for old reports.
+export const REPORT_LINK = String.raw`(?:<([^>\r\n]+)>|([^\s<>|)]+))`;
+
+export function reportLink(autolink, bare) {
+  return autolink ?? bare.replace(/[.,;!?]+$/, '');
+}

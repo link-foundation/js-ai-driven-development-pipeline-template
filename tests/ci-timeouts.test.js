@@ -81,8 +81,18 @@ describe('CI timeout policy', () => {
     };
 
     expect(listWorkflowJobs(releaseWorkflow).sort()).toEqual(
-      Object.keys(expectedTimeouts).sort()
+      [...Object.keys(expectedTimeouts), 'npm-audit'].sort()
     );
+
+    expect(parse(releaseWorkflow).jobs['npm-audit'].uses).toBe(
+      './.github/workflows/npm-lock-audit.yml'
+    );
+    expect(
+      getTimeoutMinutes(
+        readFileSync('.github/workflows/npm-lock-audit.yml', 'utf8'),
+        'npm-audit'
+      )
+    ).toBe(10);
 
     for (const [jobName, timeout] of Object.entries(expectedTimeouts)) {
       expect(getTimeoutMinutes(releaseWorkflow, jobName)).toBe(timeout);

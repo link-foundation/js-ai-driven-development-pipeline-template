@@ -13,7 +13,7 @@
  * - DOCKER_CONTEXT: build context path (optional, defaults to .)
  */
 
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,14 +29,23 @@ export function evaluateDockerBuildConfig({
   env = process.env,
 } = {}) {
   const context = clean(env.DOCKER_CONTEXT) || DEFAULT_CONTEXT;
-  const dockerfile = clean(env.DOCKERFILE) || DEFAULT_DOCKERFILE;
+  const configuredDockerfile = clean(env.DOCKERFILE);
+  const dockerfile = configuredDockerfile || DEFAULT_DOCKERFILE;
   const errors = [];
 
-  const dockerfileExists = existsSync(path.resolve(cwd, dockerfile));
-  const contextExists = existsSync(path.resolve(cwd, context));
+  const dockerfileStat = statSync(path.resolve(cwd, dockerfile), {
+    throwIfNoEntry: false,
+  });
+  const contextStat = statSync(path.resolve(cwd, context), {
+    throwIfNoEntry: false,
+  });
 
-  // Repositories without a Dockerfile skip the check; this is not an error.
-  if (!dockerfileExists) {
+  if (!dockerfileStat?.isFile()) {
+    if (configuredDockerfile || dockerfileStat) {
+      errors.push(
+        `Dockerfile does not exist or is not a regular file: ${dockerfile}`
+      );
+    }
     return {
       context,
       dockerfile,
@@ -45,7 +54,7 @@ export function evaluateDockerBuildConfig({
     };
   }
 
-  if (!contextExists) {
+  if (!contextStat?.isDirectory()) {
     errors.push(`Docker context does not exist: ${context}`);
   }
 

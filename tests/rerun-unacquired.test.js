@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'test-anywhere';
 import { readFileSync } from 'node:fs';
 import {
@@ -8,7 +9,7 @@ import {
   reportUnacquired,
   rerunUnacquired,
 } from '../scripts/rerun-unacquired.mjs';
-import { HttpError } from '../scripts/github-api.mjs';
+import { githubApi, HttpError } from '../scripts/github-api.mjs';
 
 const REPO = 'owner/repo';
 const RUN = {
@@ -290,4 +291,35 @@ describe('rerun-unacquired workflow', () => {
     expect(workflow).toContain('run: node scripts/rerun-unacquired.mjs rerun');
     expect(workflow).toContain('GITHUB_TOKEN: ${{ github.token }}');
   });
+});
+
+it('retries temporary GitHub GET failures and attempts each write only once', async () => {
+  let calls = 0;
+  const get = githubApi({
+    token: 'fixture',
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) {
+        return new globalThis.Response('', { status: 502 });
+      }
+      if (calls === 2) {
+        return new globalThis.Response('{"jobs":');
+      }
+      return new globalThis.Response('{"jobs":[]}');
+    },
+    retryOptions: { delayMs: 0 },
+  });
+  expect(await get('GET', '/fixture')).toEqual({ jobs: [] });
+  expect(calls).toBe(3);
+  calls = 0;
+  const post = githubApi({
+    token: 'fixture',
+    fetchImpl: async () => {
+      calls++;
+      return new globalThis.Response('{"truncated":');
+    },
+    retryOptions: { delayMs: 0 },
+  });
+  await assert.rejects(post('POST', '/fixture'), SyntaxError);
+  expect(calls).toBe(1);
 });

@@ -16,6 +16,69 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+const packageTypes = new Map();
+
+function packageType(directory) {
+  if (packageTypes.has(directory)) {
+    return packageTypes.get(directory);
+  }
+  let type;
+  try {
+    type = JSON.parse(
+      readFileSync(join(directory, 'package.json'), 'utf8')
+    )?.type;
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+    const parent = dirname(directory);
+    if (parent !== directory) {
+      type = packageType(parent);
+    }
+  }
+  packageTypes.set(directory, type);
+  return type;
+}
+
+function checkSyntax(file) {
+  if (
+    file.endsWith('.js') &&
+    !['module', 'commonjs'].includes(packageType(dirname(resolve(file))))
+  ) {
+    // Older supported Node releases can return 0 after detecting invalid
+    // untyped ESM. Force both parse modes and require one to succeed.
+    const options = {
+      input: readFileSync(file),
+      encoding: 'utf8',
+      timeout: 10000,
+    };
+    const commonjs = spawnSync(
+      process.execPath,
+      ['--input-type=commonjs', '--check'],
+      options
+    );
+    if (commonjs.error || commonjs.status === 0) {
+      return commonjs;
+    }
+    const module = spawnSync(
+      process.execPath,
+      ['--input-type=module', '--check'],
+      options
+    );
+    if (module.stderr && module.status !== 0) {
+      console.error(module.stderr);
+    }
+    return module;
+  }
+  return spawnSync(process.execPath, ['--check', file], {
+    stdio: 'inherit',
+    timeout: 10000,
+  });
+}
+
 const EXCLUDED = /^(?:docs\/case-studies|dev\/log)\//;
 
 let tracked;
@@ -42,12 +105,14 @@ if (!files.length) {
 let failures = 0;
 for (const file of files) {
   console.log(`Checking ${file}...`);
-  const result = spawnSync(process.execPath, ['--check', file], {
-    stdio: 'inherit',
-    timeout: 10000,
-  });
-  if (result.error || result.status !== 0) {
-    const reason = result.error ? `: ${result.error.message}` : '';
+  try {
+    const result = checkSyntax(file);
+    if (!result.error && result.status === 0) {
+      continue;
+    }
+    throw result.error ?? new Error('Node rejected the file');
+  } catch (error) {
+    const reason = `: ${error.message}`;
     console.error(
       `::error file=${file}::JavaScript syntax check failed${reason}`
     );

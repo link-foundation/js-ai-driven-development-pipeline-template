@@ -62,7 +62,7 @@ describe('optional Docker Hub publishing workflow', () => {
     const configJob = getWorkflowJob(releaseWorkflow, 'docker-publish-config');
 
     expect(configJob).toContain(
-      'needs: [release, instant-release, release-preflight]'
+      'needs: [release, instant-release, release-preflight, npm-audit]'
     );
     expect(configJob).toContain('DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}');
     expect(configJob).toContain(

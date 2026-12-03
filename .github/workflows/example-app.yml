@@ -70,14 +70,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-web-build
-      cancel-in-progress: true
-    # check-pages.sh and configure-pages read the Pages API, which answers
-    # a request it does not authorise with the same 404 as a disabled site,
-    # so the read is granted explicitly.
-    permissions:
-      contents: read
-      pages: read
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-web-build
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     # The deploy job publishes exactly the artifact this run uploaded.
     outputs:
       pages-artifact-id: ${{ steps.pages-artifact.outputs.artifact-id }}
@@ -92,19 +86,6 @@ jobs:
           node-version: '24.x'
           cache: npm
           cache-dependency-path: examples/universal-app/package-lock.json
-
-      # Pull requests never deploy, so they only warn; main fails with the
-      # setting a maintainer has to change.
-      - name: Check GitHub Pages source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PAGES_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'require' || 'warn' }}
-        run: bash scripts/check-pages.sh
-
-      - name: Configure GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/configure-pages@v6
 
       - name: Install app dependencies
         run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
@@ -131,12 +112,38 @@ jobs:
           pages: 'true'
           path: examples/universal-app/dist
 
+  pages-prerequisite:
+    name: GitHub Pages Prerequisite
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # check-pages.sh and configure-pages read the Pages API, which answers
+    # a request it does not authorise with the same 404 as a disabled site,
+    # so the read is granted explicitly.
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check GitHub Pages source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PAGES_MODE: require
+        run: bash scripts/check-pages.sh
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
   # Requires Settings → Pages → Source = GitHub Actions to be set once
   # in the repository before this job can succeed. See README → "Deploying
   # the example app". The Pages source cannot be configured from a workflow.
   pages-deploy:
     name: Deploy GitHub Pages
-    needs: [web-build]
+    needs: [web-build, pages-prerequisite]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -179,8 +186,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-desktop-package-${{ matrix.os }}
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-desktop-package-${{ matrix.os }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     strategy:
       fail-fast: false
       matrix:
@@ -194,8 +201,10 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
-          cache: npm
+          # The web job owns the Linux npm cache. Desktop owns macOS and Windows.
+          cache: ${{ runner.os != 'Linux' && 'npm' || '' }}
           cache-dependency-path: examples/universal-app/package-lock.json
+          package-manager-cache: false
 
       - name: Install app dependencies
         run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
@@ -234,8 +243,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-android-build
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-android-build
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -245,8 +254,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
-          cache: npm
-          cache-dependency-path: examples/universal-app/package-lock.json
+          package-manager-cache: false
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -281,8 +289,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-ios-build
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-ios-build
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -292,8 +300,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
-          cache: npm
-          cache-dependency-path: examples/universal-app/package-lock.json
+          package-manager-cache: false
 
       - name: Install app dependencies
         run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
@@ -314,8 +321,8 @@ jobs:
       image: mcr.microsoft.com/playwright@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53 # v1.59.1-noble
     timeout-minutes: 5
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-preview-tools
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-preview-tools
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       contents: read
     defaults:
@@ -489,8 +496,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-pipeline-status
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-pipeline-status
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     # A status function is required: without one the gate inherits the
     # implicit "every dependency succeeded" condition and is skipped in
     # exactly the runs it exists to report.
@@ -498,6 +505,7 @@ jobs:
       !cancelled()
     needs:
       - web-build
+      - pages-prerequisite
       - pages-deploy
       - desktop-package
       - android-build

@@ -19,6 +19,8 @@ import { getJsRoot, parseJsRootConfig } from './js-paths.mjs';
 import { buildReleaseTag, normalizeReleaseVersion } from './release-naming.mjs';
 import { bootstrapDependencies } from './bootstrap-dependencies.mjs';
 import { loadCommandStream, loadLinoArguments } from './use-module.mjs';
+import { retryRead } from './github-api.mjs';
+import { runStrict } from './run-command.mjs';
 import { validateReleaseData } from './github-api-evidence.mjs';
 
 // Import link-foundation libraries
@@ -91,10 +93,14 @@ const normalizedVersion = normalizeReleaseVersion(version);
 
 try {
   // Get the release ID for this version
-  const result = await $`gh api "repos/${repository}/releases/tags/${tag}"`.run(
-    { capture: true }
-  );
-  const releaseId = validateReleaseData(JSON.parse(result.stdout), { tag }).id;
+  const release = await retryRead(async () => {
+    const { stdout } = await runStrict('gh', [
+      'api',
+      `repos/${repository}/releases/tags/${tag}`,
+    ]);
+    return validateReleaseData(JSON.parse(stdout), { tag });
+  });
+  const releaseId = release.id;
 
   if (releaseId) {
     console.log(`Formatting release notes for ${tag}...`);

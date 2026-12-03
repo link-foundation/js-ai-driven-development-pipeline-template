@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, it, expect } from 'test-anywhere';
 
 import {
@@ -119,6 +120,33 @@ describe('land-via-pull-request', () => {
 
     expect(attempts).toBe(1);
     expect(thrown?.message).toContain('base branch policy prohibits');
+  });
+
+  it('retries transient CLI reads with backoff and still surfaces a failing check', async () => {
+    const messages = [
+      'HTTP 502',
+      'unexpected end of JSON input',
+      'connection reset by peer',
+      'Pipeline Status failure',
+    ];
+    const delays = [];
+    let attempts = 0;
+    await assert.rejects(
+      waitForPullRequestChecks({
+        runner: async () => ({
+          code: 1,
+          stderr: messages[attempts++],
+          stdout: '',
+        }),
+        url: 'https://example.invalid/pr/1',
+        delayMs: 1,
+        sleepFn: async (ms) => delays.push(ms),
+        logger: silentLogger,
+      }),
+      /Pipeline Status failure/
+    );
+    expect(attempts).toBe(4);
+    expect(delays).toEqual([1, 2, 4]);
   });
 
   it('retries only the short race before pull-request checks are discovered', async () => {

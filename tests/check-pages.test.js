@@ -112,7 +112,7 @@ describe('check-pages.sh', () => {
       'utf8'
     ).replaceAll('\r\n', '\n');
     const job = workflow
-      .split('\n  web-build:')[1]
+      .split('\n  pages-prerequisite:')[1]
       .split('\n  pages-deploy:')[0];
 
     expect(job).toMatch(/permissions:\n\s+contents: read\n\s+pages: read/);
@@ -121,7 +121,8 @@ describe('check-pages.sh', () => {
       job.indexOf('actions/configure-pages')
     );
     expect(job).toContain(
-      "PAGES_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'require' || 'warn' }}"
+      "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
     );
+    expect(job).toContain('PAGES_MODE: require');
   });
 });

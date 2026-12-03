@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 /**
  * A dependency-free GitHub REST client for workflow scripts, and the rule
  * that decides whether a failed request is worth repeating.
@@ -35,6 +37,36 @@ export function isTransient(error) {
   );
 }
 
+// Truncated CLI replies may hide an HTTP error. Only read paths use this rule.
+export function isTransientReadReply(message) {
+  return /(?:\bHTTP[ /]+|\bstatus(?: code)?[ :]+)(?:429|5\d\d)\b|unexpected end of JSON input|connection (?:reset|refused)|\b(?:ECONNRESET|ETIMEDOUT)\b|timed? out|TLS handshake timeout|unexpected EOF/i.test(
+    message
+  );
+}
+
+export async function retryRead(
+  operation,
+  { attempts = 3, delayMs = 500, sleepFn = sleep } = {}
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (
+        attempt >= attempts ||
+        !(
+          isTransient(error) ||
+          (!(error instanceof HttpError) &&
+            isTransientReadReply(error?.message ?? ''))
+        )
+      ) {
+        throw error;
+      }
+      await sleepFn(delayMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
 /** One line naming the request, the status and the GitHub request ID. */
 export function describe(error) {
   if (!(error instanceof HttpError)) {
@@ -55,8 +87,9 @@ export function githubApi({
   apiUrl = 'https://api.github.com',
   fetchImpl = fetch,
   timeoutMs = 30000,
+  retryOptions,
 }) {
-  return async (method, path, body) => {
+  const request = async (method, path, body) => {
     const response = await fetchImpl(`${apiUrl}${path}`, {
       method,
       headers: {
@@ -78,6 +111,13 @@ export function githubApi({
         body: text,
       });
     }
+    if (method === 'GET' && response.status !== 204 && !text.trim()) {
+      throw new SyntaxError('Unexpected end of JSON input');
+    }
     return text ? JSON.parse(text) : {};
   };
+  return (method, path, body) =>
+    method === 'GET'
+      ? retryRead(() => request(method, path, body), retryOptions)
+      : request(method, path, body);
 }

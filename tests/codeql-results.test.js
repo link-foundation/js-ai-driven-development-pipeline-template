@@ -16,7 +16,7 @@ const report = (results = []) => ({
     },
   ],
 });
-function check(reports) {
+function check(reports, accepted = []) {
   const root = mkdtempSync(join(tmpdir(), 'sarif-gate-'));
   try {
     for (const [index, data] of reports.entries()) {
@@ -25,9 +25,11 @@ function check(reports) {
         typeof data === 'string' ? data : JSON.stringify(data)
       );
     }
+    const acceptedFile = join(root, 'accepted.json');
+    writeFileSync(acceptedFile, JSON.stringify(accepted));
     return spawnSync(
       'node',
-      [resolve('scripts/check-codeql-results.mjs'), root],
+      [resolve('scripts/check-codeql-results.mjs'), root, acceptedFile],
       { encoding: 'utf8' }
     );
   } finally {
@@ -215,3 +217,74 @@ for (const field of ['message', 'ruleId', 'level', 'diagnostic']) {
     assert.match(result.stderr, /spoof/);
   });
 }
+
+describe('reviewed CodeQL findings', () => {
+  const entry = {
+    ruleId: 'js/example',
+    path: 'src/example.js',
+    primaryLocationLineHash: 'abc:1',
+    alert: 'https://github.com/owner/repo/security/code-scanning/42',
+    reason: 'Reviewed fixture',
+  };
+  const finding = (path, hash) => ({
+    ruleId: entry.ruleId,
+    partialFingerprints: { primaryLocationLineHash: hash },
+    locations: [
+      {
+        physicalLocation: {
+          artifactLocation: { uri: path },
+          region: { startLine: 14 },
+        },
+      },
+    ],
+  });
+
+  itUnless(sandboxed)(
+    'accepts the exact fingerprint and prints rejected source locations',
+    () => {
+      const known = finding(entry.path, entry.primaryLocationLineHash);
+      const accepted = check([report([known])], [entry]);
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.match(accepted.stdout, /::notice title=Accepted CodeQL finding::/);
+      const other = check(
+        [
+          report([
+            known,
+            finding('src/other.js', 'abc:1'),
+            finding(entry.path, 'edited:1'),
+          ]),
+        ],
+        [entry]
+      );
+      assert.equal(other.status, 1);
+      assert.match(
+        other.stderr,
+        /src\/other\.js:14 .*primaryLocationLineHash abc:1/
+      );
+      assert.match(
+        other.stderr,
+        /src\/example\.js:14 .*primaryLocationLineHash edited:1/
+      );
+    }
+  );
+
+  itUnless(sandboxed)('rejects stale entries only when the rule ran', () => {
+    assert.equal(check([report()], [entry]).status, 0);
+    const evidence = report();
+    evidence.runs[0].tool.extensions = [{ rules: [{ id: entry.ruleId }] }];
+    const stale = check([evidence], [entry]);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /Stale accepted CodeQL finding/);
+  });
+
+  itUnless(sandboxed)('fails closed on malformed or duplicate evidence', () => {
+    for (const list of [
+      {},
+      [entry, entry],
+      [{ ...entry, path: ' ' }],
+      [{ ...entry, alert: 'https://github.com/owner/repo/issues/42' }],
+    ]) {
+      assert.equal(check([report()], list).status, 1);
+    }
+  });
+});

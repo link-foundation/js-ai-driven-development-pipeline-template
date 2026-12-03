@@ -35,6 +35,8 @@ import { assertReleaseMetadataOnly } from './release-metadata.mjs';
 
 export const DEFAULT_MERGE_ATTEMPTS = 10;
 export const DEFAULT_MERGE_DELAY_MS = 5000;
+import { isTransientReadReply } from './github-api.mjs';
+
 export const DEFAULT_CHECK_DISCOVERY_ATTEMPTS = 10;
 export const DEFAULT_CHECK_DISCOVERY_DELAY_MS = 5000;
 
@@ -211,17 +213,20 @@ export async function waitForPullRequestChecks({
     }
 
     const output = `${last.stderr || ''}\n${last.stdout || ''}`;
+    const undiscovered = /no (required )?checks reported/i.test(output);
     if (
-      !/no (required )?checks reported/i.test(output) ||
+      (!undiscovered && !isTransientReadReply(output)) ||
       attempt === maxAttempts
     ) {
       break;
     }
 
     logger.log(
-      `No pull-request checks discovered yet (attempt ${attempt} of ${maxAttempts}); retrying...`
+      `${undiscovered ? 'No pull-request checks discovered yet' : 'Transient pull-request check lookup failure'} (attempt ${attempt} of ${maxAttempts}); retrying...`
     );
-    await sleepFn(delayMs);
+    await sleepFn(
+      undiscovered ? delayMs : Math.min(delayMs * 2 ** (attempt - 1), 30000)
+    );
   }
 
   throw new CommandFailedError('gh', args, last);

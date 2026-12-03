@@ -62,8 +62,18 @@ describe('issue 299 workflow regressions', () => {
     const steps =
       workflow('links').jobs['link-check']?.steps ??
       Object.values(workflow('links').jobs)[0].steps;
-    assert.ok(steps.some((step) => step.uses === 'actions/cache/restore@v5'));
-    const save = steps.find((step) => step.uses === 'actions/cache/save@v5');
+    assert.ok(
+      steps.some(
+        (step) =>
+          step.uses ===
+          'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+      )
+    );
+    const save = steps.find(
+      (step) =>
+        step.uses ===
+        'actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    );
     assert.match(save.if, /github.event_name == 'push'/);
     assert.match(save.if, /github.ref == 'refs\/heads\/main'/);
     assert.match(save.if, /cache-hit != 'true'/);
@@ -98,6 +108,17 @@ describe('npm tarball size and permanent failures', () => {
     assert.throws(
       () => validatePackReport(pack(MAX_TARBALL_BYTES + 1)),
       /Largest files: "binary" \(200 bytes unpacked\), "small.js"/
+    );
+  });
+  it('accepts an npm 12 name-keyed report and rejects oversize files in it', () => {
+    const [report] = pack(MAX_TARBALL_BYTES);
+    assert.deepEqual(validatePackReport({ example: report }), [report]);
+    assert.throws(
+      () =>
+        validatePackReport({
+          example: { ...report, size: MAX_TARBALL_BYTES + 1 },
+        }),
+      /exceeds budget/
     );
   });
   for (const report of [

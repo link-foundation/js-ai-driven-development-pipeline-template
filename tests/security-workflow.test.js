@@ -7,6 +7,11 @@ const workflow = existsSync(workflowPath)
   ? readFileSync(workflowPath, 'utf8').replaceAll('\r\n', '\n')
   : '';
 
+const npmAuditWorkflow = readFileSync(
+  '.github/workflows/npm-lock-audit.yml',
+  'utf8'
+);
+
 function getJobBlock(jobName) {
   const lines = workflow.split('\n');
   const start = lines.findIndex((line) => line === `  ${jobName}:`);
@@ -54,9 +59,7 @@ describe('security workflow', () => {
     const codeql = getJobBlock('codeql');
 
     expect(codeql).toContain('    timeout-minutes: 30');
-    expect(codeql).toContain(
-      '      group: check-${{ github.workflow }}-${{ github.ref }}-codeql-${{ matrix.language }}\n      cancel-in-progress: true'
-    );
+    expect(codeql).toContain('trap-caching: false');
     expect(codeql).toContain(
       '        language: [javascript-typescript, actions]'
     );
@@ -80,9 +83,6 @@ describe('security workflow', () => {
       "needs.dependency-graph.outputs.enabled == 'true'"
     );
     expect(dependencyReview).toContain('    timeout-minutes: 10');
-    expect(dependencyReview).toContain(
-      '      group: check-${{ github.workflow }}-${{ github.ref }}-dependency-review\n      cancel-in-progress: true'
-    );
     expect(dependencyReview).toContain('      pull-requests: write');
     expect(dependencyReview).toContain(
       'uses: actions/dependency-review-action@v5'
@@ -108,7 +108,7 @@ describe('security workflow', () => {
   });
 
   it('fails closed on high-severity advisories in every npm lock', () => {
-    const audit = getJobBlock('npm-audit');
+    const audit = npmAuditWorkflow;
     const directoryList = audit.match(/directory:\s*\[([^\]]+)\]/)?.[1] ?? '';
     const auditedLocks = directoryList
       .split(',')
@@ -122,6 +122,9 @@ describe('security workflow', () => {
       .sort();
 
     expect(auditedLocks).toEqual(listPackageLocks());
+    expect(getJobBlock('npm-audit')).toContain(
+      'uses: ./.github/workflows/npm-lock-audit.yml'
+    );
     expect(audit).toContain('    timeout-minutes: 10');
     expect(audit).toContain('uses: actions/setup-node@v7');
     expect(audit).toContain('node-version: 24');
@@ -134,7 +137,7 @@ describe('security workflow', () => {
   });
 
   it('uses the audit matrix for live registry checks and rejects deprecations on schedule', () => {
-    const audit = getJobBlock('npm-audit');
+    const audit = npmAuditWorkflow;
     const live = audit.split('- name: Check live npm deprecations')[1];
     expect(live).toContain('working-directory: ${{ matrix.directory }}');
     expect(live).toContain(
@@ -148,7 +151,7 @@ describe('security workflow', () => {
   // `--audit-level=high` alone exits 0 on a moderate advisory and
   // says nothing, so the scheduled run was green while four were open.
   it('reports advisories below the gate and fails fixable ones weekly', () => {
-    const audit = getJobBlock('npm-audit');
+    const audit = npmAuditWorkflow;
     expect(audit).not.toContain('--audit-level=high');
     expect(audit).toContain(
       "AUDIT_FIXABLE_LEVEL: ${{ github.event_name == 'schedule' && 'moderate' || '' }}"

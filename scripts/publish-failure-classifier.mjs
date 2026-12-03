@@ -90,6 +90,7 @@ export function buildAuthFailureGuidance(packageName) {
     '  2. After the package exists, configure OIDC trusted publishing on',
     '     npmjs.com (Package settings -> Trusted publishing) so future releases',
     '     need no token at all. The NPM_TOKEN secret then becomes optional.',
+    '     Confirm Allowed actions → npm publish for direct publishing.',
     '',
     'See: https://docs.npmjs.com/trusted-publishers',
     '',

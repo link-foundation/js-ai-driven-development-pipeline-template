@@ -45,6 +45,15 @@ select_by_result() {
   '
 }
 
+required_skips() {
+  node --input-type=module -e '
+    const needs = JSON.parse(process.env.NEEDS_JSON);
+    for (const job of (process.env.REQUIRED_SUCCESS_JOBS ?? "").trim().split(/\s+/).filter(Boolean)) {
+      if (!needs[job] || needs[job].result === "skipped") console.log(job);
+    }
+  '
+}
+
 join_names() {
   local result="" name
   while IFS= read -r name; do
@@ -160,6 +169,11 @@ cancelled="$(join_names "${cancelled_lines}")"
 echo "Failed jobs:    ${failed:-<none>}"
 echo "Cancelled jobs: ${cancelled:-<none>}"
 status=0
+skipped="$(join_names "$(required_skips)")"
+if [ -n "${skipped}" ]; then
+  echo "::error title=Required checks did not run::${skipped}"
+  status=1
+fi
 
 if [ -n "${failed}" ]; then
   echo "::error title=Pipeline failed::Failing jobs: ${failed}"
