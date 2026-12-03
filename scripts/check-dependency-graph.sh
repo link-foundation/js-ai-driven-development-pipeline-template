@@ -55,6 +55,7 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
   if [ "$attempt" -lt "$ATTEMPTS" ]; then
     echo "GitHub did not give a definite answer (attempt $attempt/$ATTEMPTS); retrying in ${RETRY_SECONDS}s."
     sleep "$RETRY_SECONDS"
+    RETRY_SECONDS=$((RETRY_SECONDS * 2))
   fi
 done
 

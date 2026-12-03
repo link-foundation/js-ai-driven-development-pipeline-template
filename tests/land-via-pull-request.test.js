@@ -454,6 +454,26 @@ describe('release landing failures and reuse', () => {
     );
   });
 
+  it('retries a transient lookup before reusing a pull request', async () => {
+    let calls = 0;
+    const runner = async () => {
+      calls++;
+      if (calls === 1) {
+        return { code: 1, stderr: 'HTTP 502' };
+      }
+      return { code: 0, stdout: 'https://example.invalid/pr/9\n' };
+    };
+    expect(
+      await findOpenPullRequest({
+        runner,
+        head: 'release/1.2.3-77',
+        base: 'main',
+        logger: silentLogger,
+      })
+    ).toBe('https://example.invalid/pr/9');
+    expect(calls).toBe(2);
+  });
+
   it('reports no open pull request when the lookup itself fails', async () => {
     const runner = async () => ({ code: 1, stdout: '', stderr: 'boom' });
     expect(

@@ -27,7 +27,7 @@ globalThis.releaseFixtureModule = (name) => {
           if (result.status !== 0) {
             throw new Error(`Fixture command failed: ${result.stderr}`);
           }
-          return Promise.resolve(result);
+          return Promise.resolve({ ...result, code: result.status });
         },
       }),
       shell: { errexit: () => {} },

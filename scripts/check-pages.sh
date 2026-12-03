@@ -35,7 +35,23 @@ esac
 stderr_file="$(mktemp)"
 trap 'rm -f "${stderr_file}"' EXIT
 
-if build_type="$(gh api "repos/${REPOSITORY}/pages" --jq '.build_type // ""' 2>"${stderr_file}")"; then
+read_pages_source() {
+  local attempt response delay="${PAGES_RETRY_SECONDS:-1}"
+  for attempt in 1 2 3; do
+    if response="$(gh api "repos/${REPOSITORY}/pages" --jq '.build_type // ""' 2>"${stderr_file}")"; then
+      printf '%s\n' "$response"
+      return 0
+    fi
+    if [ "$attempt" -eq 3 ] || ! grep -Eqi 'HTTP (429|5[0-9][0-9])|rate limit|unexpected end of JSON input|connection (reset|refused)|timed? out|unexpected EOF' "${stderr_file}"; then
+      return 1
+    fi
+    trace "Transient API failure on attempt $attempt; retrying in ${delay}s."
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
+}
+
+if build_type="$(read_pages_source)"; then
   trace "build_type=${build_type}"
   if [ "${build_type}" = "workflow" ]; then
     echo "GitHub Pages is enabled for ${REPOSITORY} with the GitHub Actions source."

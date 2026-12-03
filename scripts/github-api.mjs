@@ -67,6 +67,30 @@ export async function retryRead(
   }
 }
 
+// Keep the command runner injectable for the offline release formatter fixtures.
+export function readGhJson(run) {
+  return retryRead(async () => {
+    let result;
+    try {
+      result = await run();
+    } catch (error) {
+      const stderr = String(error?.stderr ?? '').trim();
+      if (stderr) {
+        throw new Error(stderr, { cause: error });
+      }
+      throw error;
+    }
+    if (result.code !== 0) {
+      throw new Error(
+        String(result.stderr ?? '').trim() ||
+          String(result.stdout ?? '').trim() ||
+          'GitHub CLI read failed'
+      );
+    }
+    return JSON.parse(result.stdout);
+  });
+}
+
 /** One line naming the request, the status and the GitHub request ID. */
 export function describe(error) {
   if (!(error instanceof HttpError)) {

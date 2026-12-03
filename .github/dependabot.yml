@@ -2,6 +2,8 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
     groups:
@@ -10,5 +12,7 @@ updates:
   - package-ecosystem: npm
     directories:
       ['/', '/examples/universal-app', '/.github/actions/artifact-transport']
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly

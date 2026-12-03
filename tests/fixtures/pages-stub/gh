@@ -14,7 +14,9 @@ printf '%s\n' "$*" >>"$FIX/requests"
 
 case "$2" in
   */pages)
-    status="$(cat "$FIX/pages_status")"
+    attempt="$(wc -l <"$FIX/requests")"
+    status="$(sed -n "${attempt}p" "$FIX/pages_status")"
+    status="${status:-$(tail -n1 "$FIX/pages_status")}"
     if [ "$status" = 200 ]; then
       cat "$FIX/build_type"
       exit 0

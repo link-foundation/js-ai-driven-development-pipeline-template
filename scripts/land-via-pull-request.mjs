@@ -31,12 +31,11 @@
  */
 
 import { CommandFailedError, runCommand, runStrict } from './run-command.mjs';
+import { isTransientReadReply, retryRead } from './github-api.mjs';
 import { assertReleaseMetadataOnly } from './release-metadata.mjs';
 
 export const DEFAULT_MERGE_ATTEMPTS = 10;
 export const DEFAULT_MERGE_DELAY_MS = 5000;
-import { isTransientReadReply } from './github-api.mjs';
-
 export const DEFAULT_CHECK_DISCOVERY_ATTEMPTS = 10;
 export const DEFAULT_CHECK_DISCOVERY_DELAY_MS = 5000;
 
@@ -90,32 +89,38 @@ export function pullRequestBranchName({
  * @param {Console} [options.logger]
  * @returns {Promise<string>}
  */
-export async function findOpenPullRequest({
+export function findOpenPullRequest({
   runner,
   head,
   base,
   env,
   logger = console,
 }) {
-  const result = await runner(
-    'gh',
-    [
-      'pr',
-      'list',
-      '--head',
-      head,
-      '--base',
-      base,
-      '--state',
-      'open',
-      '--json',
-      'url',
-      '--jq',
-      '.[0].url // ""',
-    ],
-    { env, logger }
-  );
-  return result.code === 0 ? (result.stdout || '').trim() : '';
+  const args = [
+    'pr',
+    'list',
+    '--head',
+    head,
+    '--base',
+    base,
+    '--state',
+    'open',
+    '--json',
+    'url',
+    '--jq',
+    '.[0].url // ""',
+  ];
+  return retryRead(async () => {
+    const result = await runner('gh', args, { env, logger });
+    if (result.code === 0) {
+      return (result.stdout || '').trim();
+    }
+    const error = new CommandFailedError('gh', args, result);
+    if (isTransientReadReply(error.message)) {
+      throw error;
+    }
+    return '';
+  });
 }
 
 /**
@@ -181,8 +186,8 @@ export async function mergePullRequestWithRetry({
 
 /**
  * Wait for the checks attached to the pull request itself. Immediately after
- * creation GitHub can briefly report no checks; only that discovery race is
- * retried. Once checks exist, `gh pr checks --watch --fail-fast` waits for
+ * creation GitHub can briefly report no checks. Retry the discovery race and
+ * transient read failures. Once checks exist, `gh pr checks --watch --fail-fast` waits for
  * completion and returns a real failed check without a merge attempt.
  * @param {object} options
  * @param {Function} options.runner

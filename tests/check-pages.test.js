@@ -22,7 +22,10 @@ const itShell = itUnless(sandboxed, noPosixShell);
 function runCheck({ pagesStatus, buildType = 'workflow', mode }) {
   const dir = mkdtempSync(join(tmpdir(), 'pages-'));
   try {
-    writeFileSync(join(dir, 'pages_status'), String(pagesStatus));
+    writeFileSync(
+      join(dir, 'pages_status'),
+      `${[pagesStatus].flat().join('\n')}\n`
+    );
     writeFileSync(join(dir, 'build_type'), `${buildType}\n`);
     const output = join(dir, 'output');
     const result = spawnSync('bash', [SCRIPT], {
@@ -33,6 +36,7 @@ function runCheck({ pagesStatus, buildType = 'workflow', mode }) {
         PAGES_FIXTURE_DIR: dir,
         REPOSITORY: 'owner/repo',
         PAGES_MODE: mode,
+        PAGES_RETRY_SECONDS: '0',
         GITHUB_OUTPUT: output,
       },
     });
@@ -93,6 +97,18 @@ describe('check-pages.sh', () => {
     expect(result.stdout).toContain(
       "builds from 'legacy', not from GitHub Actions"
     );
+  });
+
+  itShell('retries transient reads and leaves a stable 404 final', () => {
+    const recovered = runCheck({
+      pagesStatus: [502, 429, 200],
+      mode: 'require',
+    });
+    expect(recovered.output).toBe('enabled=true\n');
+    expect(recovered.requests.trim().split('\n').length).toBe(3);
+    const disabled = runCheck({ pagesStatus: [404, 200], mode: 'require' });
+    expect(disabled.status).toBe(1);
+    expect(disabled.requests.trim().split('\n').length).toBe(1);
   });
 
   itShell('fails closed on any other API error', () => {

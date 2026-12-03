@@ -452,6 +452,7 @@ describe('pipeline status supersede detection', () => {
         {
           RUN_SHA: 'aaa111',
           BRANCH_HEAD_SHA: 'bbb222',
+          GITHUB_EVENT_NAME: 'push',
           WORKFLOW_FILE: '.github/workflows/links.yml',
         }
       );
