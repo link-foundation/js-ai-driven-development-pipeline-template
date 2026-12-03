@@ -31,6 +31,7 @@
  */
 
 import { CommandFailedError, runCommand, runStrict } from './run-command.mjs';
+import { isTransientReadReply, retryRead } from './github-api.mjs';
 import { assertReleaseMetadataOnly } from './release-metadata.mjs';
 
 export const DEFAULT_MERGE_ATTEMPTS = 10;
@@ -88,32 +89,38 @@ export function pullRequestBranchName({
  * @param {Console} [options.logger]
  * @returns {Promise<string>}
  */
-export async function findOpenPullRequest({
+export function findOpenPullRequest({
   runner,
   head,
   base,
   env,
   logger = console,
 }) {
-  const result = await runner(
-    'gh',
-    [
-      'pr',
-      'list',
-      '--head',
-      head,
-      '--base',
-      base,
-      '--state',
-      'open',
-      '--json',
-      'url',
-      '--jq',
-      '.[0].url // ""',
-    ],
-    { env, logger }
-  );
-  return result.code === 0 ? (result.stdout || '').trim() : '';
+  const args = [
+    'pr',
+    'list',
+    '--head',
+    head,
+    '--base',
+    base,
+    '--state',
+    'open',
+    '--json',
+    'url',
+    '--jq',
+    '.[0].url // ""',
+  ];
+  return retryRead(async () => {
+    const result = await runner('gh', args, { env, logger });
+    if (result.code === 0) {
+      return (result.stdout || '').trim();
+    }
+    const error = new CommandFailedError('gh', args, result);
+    if (isTransientReadReply(error.message)) {
+      throw error;
+    }
+    return '';
+  });
 }
 
 /**
@@ -179,8 +186,8 @@ export async function mergePullRequestWithRetry({
 
 /**
  * Wait for the checks attached to the pull request itself. Immediately after
- * creation GitHub can briefly report no checks; only that discovery race is
- * retried. Once checks exist, `gh pr checks --watch --fail-fast` waits for
+ * creation GitHub can briefly report no checks. Retry the discovery race and
+ * transient read failures. Once checks exist, `gh pr checks --watch --fail-fast` waits for
  * completion and returns a real failed check without a merge attempt.
  * @param {object} options
  * @param {Function} options.runner
@@ -211,17 +218,20 @@ export async function waitForPullRequestChecks({
     }
 
     const output = `${last.stderr || ''}\n${last.stdout || ''}`;
+    const undiscovered = /no (required )?checks reported/i.test(output);
     if (
-      !/no (required )?checks reported/i.test(output) ||
+      (!undiscovered && !isTransientReadReply(output)) ||
       attempt === maxAttempts
     ) {
       break;
     }
 
     logger.log(
-      `No pull-request checks discovered yet (attempt ${attempt} of ${maxAttempts}); retrying...`
+      `${undiscovered ? 'No pull-request checks discovered yet' : 'Transient pull-request check lookup failure'} (attempt ${attempt} of ${maxAttempts}); retrying...`
     );
-    await sleepFn(delayMs);
+    await sleepFn(
+      undiscovered ? delayMs : Math.min(delayMs * 2 ** (attempt - 1), 30000)
+    );
   }
 
   throw new CommandFailedError('gh', args, last);

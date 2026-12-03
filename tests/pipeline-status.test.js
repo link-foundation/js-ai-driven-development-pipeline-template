@@ -120,6 +120,18 @@ const unacquiredJobs = JSON.stringify({
   ],
 });
 
+itUnless(sandboxed, noPosixShell)(
+  'fails when a required default-branch matrix was skipped',
+  () => {
+    const result = runGate(
+      { test: { result: 'skipped' }, optional: { result: 'skipped' } },
+      { REQUIRED_SUCCESS_JOBS: 'test' }
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Required checks did not run::test');
+  }
+);
+
 describe('pipeline status gate', () => {
   itUnless(sandboxed, noPosixShell)(
     'compares fork PR cancellations with the base repository pull head ref',
@@ -153,7 +165,11 @@ describe('pipeline status gate', () => {
         const fork = git('rev-parse', 'HEAD').stdout.trim();
         git('update-ref', 'refs/pull/7/head', fork);
         git('update-ref', 'refs/heads/main', base);
+        const eventPath = path.join(dir, 'event.json');
+        writeFileSync(eventPath, JSON.stringify({ action: 'synchronize' }));
         const context = {
+          GITHUB_EVENT_NAME: 'pull_request',
+          GITHUB_EVENT_PATH: eventPath,
           RUN_SHA: fork,
           HEAD_REF: 'refs/pull/7/head',
           BRANCH_NAME: 'main',
@@ -429,20 +445,21 @@ describe('pipeline status supersede detection', () => {
   );
 
   itUnless(sandboxed, noPosixShell)(
-    'warns only when a moved branch could cancel that exact job',
+    'rejects cancellation after a newer default-branch push',
     () => {
       const result = runGate(
         { 'link-checker': { result: 'cancelled' } },
         {
           RUN_SHA: 'aaa111',
           BRANCH_HEAD_SHA: 'bbb222',
+          GITHUB_EVENT_NAME: 'push',
           WORKFLOW_FILE: '.github/workflows/links.yml',
         }
       );
 
-      expect(result.status).toBe(0);
+      expect(result.status).toBe(1);
       expect(result.stdout).toContain(
-        'Cancelled jobs in a superseded run::link-checker'
+        'Pipeline has cancelled jobs::link-checker'
       );
       expect(result.stdout).toContain(
         'This run tests aaa111; main is at bbb222.'
@@ -471,23 +488,33 @@ describe('pipeline status supersede detection', () => {
   );
 
   itUnless(sandboxed, noPosixShell)(
-    'accepts superseded release checks while rejecting current cancellations',
+    'accepts a superseded synchronize run and rejects other cancelled PR checks',
     () => {
-      for (const [head, status] of [
-        ['bbb222', 0],
-        ['aaa111', 1],
-      ]) {
-        const result = runGate(cancelled, {
-          RUN_SHA: 'aaa111',
-          BRANCH_HEAD_SHA: head,
-          WORKFLOW_FILE: '.github/workflows/release.yml',
-        });
-        expect(result.status).toBe(status);
-        expect(result.stdout).toContain(
-          status === 0
-            ? 'Cancelled jobs in a superseded run::lint'
-            : 'Pipeline has cancelled jobs::lint'
-        );
+      const root = mkdtempSync(path.join(tmpdir(), 'gate-event-'));
+      try {
+        const eventPath = path.join(root, 'event.json');
+        for (const [head, action, status] of [
+          ['bbb222', 'synchronize', 0],
+          ['aaa111', 'synchronize', 1],
+          ['bbb222', 'ready_for_review', 1],
+        ]) {
+          writeFileSync(eventPath, JSON.stringify({ action }));
+          const result = runGate(cancelled, {
+            RUN_SHA: 'aaa111',
+            BRANCH_HEAD_SHA: head,
+            GITHUB_EVENT_NAME: 'pull_request',
+            GITHUB_EVENT_PATH: eventPath,
+            WORKFLOW_FILE: '.github/workflows/release.yml',
+          });
+          expect(result.status).toBe(status);
+          expect(result.stdout).toContain(
+            status === 0
+              ? 'Cancelled jobs in a superseded run::lint'
+              : 'Pipeline has cancelled jobs::lint'
+          );
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
       }
     }
   );
@@ -501,7 +528,7 @@ describe('pipeline status supersede detection', () => {
         writeFileSync(
           file,
           workflow.replaceAll(
-            'cancel-in-progress: true',
+            "cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}",
             "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}"
           )
         );

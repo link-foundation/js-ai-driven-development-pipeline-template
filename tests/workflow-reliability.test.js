@@ -78,7 +78,7 @@ function getJobBlock(workflow, jobName) {
 
 function getMultilineIfExpression(jobBlock) {
   const lines = jobBlock.split('\n');
-  const start = lines.findIndex((line) => line === '    if: |');
+  const start = lines.findIndex((line) => /^ {4}if: (?:\||>-)$/.test(line));
 
   if (start === -1) {
     return '';
@@ -109,8 +109,10 @@ function evaluateWorkflowIf(expression, context) {
     )
     .replaceAll('!cancelled()', '!context.cancelled')
     .replaceAll('github.event_name', 'context.github.event_name')
-    .replaceAll(
-      'github.event.inputs.release_mode',
+    .replaceAll('github.event.action', 'context.github.event.action')
+    .replaceAll('github.ref', 'context.github.ref')
+    .replace(
+      /(?:github\.event\.)?inputs\.release_mode/g,
       'context.github.event.inputs.release_mode'
     )
     .replace(
@@ -146,8 +148,9 @@ function expectCancellableCheckConcurrency(
   jobName,
   matrixSuffix = ''
 ) {
+  expect(jobBlock).toContain(`github.run_id }}-${jobName}${matrixSuffix}`);
   expect(jobBlock).toContain(
-    `    concurrency:\n      group: check-\${{ github.workflow }}-\${{ github.ref }}-${jobName}${matrixSuffix}\n      cancel-in-progress: true`
+    "cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}"
   );
 }
 
@@ -161,6 +164,7 @@ function createTestJobContext({
     cancelled: false,
     github: {
       event_name: eventName,
+      ref: 'refs/heads/main',
       event: {
         inputs: {
           release_mode: releaseMode,
@@ -169,6 +173,7 @@ function createTestJobContext({
     },
     needs: {
       'detect-changes': {
+        result: 'success',
         outputs: {
           'any-code-changed': 'false',
           'js-changed': 'false',
@@ -180,14 +185,16 @@ function createTestJobContext({
       'test-compilation': { result },
       lint: { result },
       'check-file-line-limits': { result },
+      'validate-docs': { result },
       'release-preflight': { result: 'success' },
+      'npm-audit': { result: 'success' },
     },
   };
 }
 
 describe('workflow concurrency policy', () => {
   for (const ref of ['refs/heads/main', 'refs/pull/293/merge']) {
-    it(`cancels all read-only checks and preserves writers on ${ref}`, () => {
+    it(`preserves independent runs and the writer queue on ${ref}`, () => {
       for (const file of listWorkflowPaths()) {
         const source = parse(readWorkflow(file));
         for (const job of Object.values(source.jobs)) {
@@ -197,8 +204,26 @@ describe('workflow concurrency policy', () => {
           }
           const group = policy.group.replaceAll('${{ github.ref }}', ref);
           if (group.startsWith('check-')) {
-            // Literal true must hold on both main and PR refs.
-            expect(policy['cancel-in-progress']).toBe(true);
+            expect(group).toContain(
+              "(github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref)"
+            );
+            expect(group).toContain(
+              "(github.event_name == 'push' && github.sha) || github.run_id"
+            );
+            const cancel = policy['cancel-in-progress'].slice(3, -2).trim();
+            for (const [event, action, shouldCancel] of [
+              ['push', '', false],
+              ['workflow_dispatch', '', false],
+              ['pull_request', 'opened', false],
+              ['pull_request', 'ready_for_review', false],
+              ['pull_request', 'synchronize', true],
+            ]) {
+              expect(
+                evaluateWorkflowIf(cancel, {
+                  github: { event_name: event, event: { action } },
+                })
+              ).toBe(shouldCancel);
+            }
             for (const dimension of Object.keys(job.strategy?.matrix || {})) {
               if (['include', 'exclude'].includes(dimension)) {
                 continue;
@@ -538,35 +563,95 @@ describe('release workflow change gates', () => {
     'test',
     'validate-docs',
   ]) {
-    it(`skips ${jobName} for excluded-only pushes`, () => {
+    it(`runs ${jobName} for excluded-only pushes`, () => {
       const workflow = readWorkflow('.github/workflows/release.yml');
       const job = getJobBlock(workflow, jobName);
       const condition = getMultilineIfExpression(job);
       const excludedOnlyPush = createTestJobContext({ eventName: 'push' });
 
-      expect(evaluateWorkflowIf(condition, excludedOnlyPush)).toBe(false);
+      expect(evaluateWorkflowIf(condition, excludedOnlyPush)).toBe(true);
     });
   }
 });
 
-describe('manual release quality gates', () => {
-  function getManualReleaseContext({
+function getManualReleaseContext({
+  releaseMode,
+  lintResult = 'success',
+  testResult = 'success',
+  cancelled = false,
+}) {
+  const context = createTestJobContext({
+    eventName: 'workflow_dispatch',
     releaseMode,
-    lintResult = 'success',
-    testResult = 'success',
-    cancelled = false,
-  }) {
-    const context = createTestJobContext({
-      eventName: 'workflow_dispatch',
-      releaseMode,
-      result: 'skipped',
-    });
+    result: 'skipped',
+  });
 
-    context.cancelled = cancelled;
-    context.needs.lint.result = lintResult;
-    context.needs.test = { result: testResult };
-    return context;
-  }
+  context.cancelled = cancelled;
+  context.needs.lint.result = lintResult;
+  context.needs.test = { result: testResult };
+  return context;
+}
+describe('manual release quality gates', () => {
+  it('uses the release credential job only for trusted default-branch events', () => {
+    const workflow = readWorkflow('.github/workflows/release.yml');
+    const preflight = getMultilineIfExpression(
+      getJobBlock(workflow, 'release-preflight')
+    );
+    const instant = getMultilineIfExpression(
+      getJobBlock(workflow, 'instant-release')
+    );
+    for (const [eventName, ref, mode, eligible] of [
+      ['pull_request', 'refs/pull/42/merge', 'instant', false],
+      ['push', 'refs/heads/feature', undefined, false],
+      ['push', 'refs/heads/main', undefined, true],
+      ['workflow_dispatch', 'refs/tags/v1', 'instant', false],
+      ['workflow_dispatch', 'refs/heads/main', 'changeset-pr', false],
+      ['workflow_dispatch', 'refs/heads/main', 'instant', true],
+    ]) {
+      const context = getManualReleaseContext({ releaseMode: mode });
+      context.github.event_name = eventName;
+      context.github.ref = ref;
+      expect(evaluateWorkflowIf(preflight, context)).toBe(eligible);
+      expect(evaluateWorkflowIf(instant, context)).toBe(
+        eligible && eventName === 'workflow_dispatch'
+      );
+    }
+  });
+
+  it('tests docs-only pushes and requires an explicit same-run audit pass before writing a release', () => {
+    const workflow = readWorkflow('.github/workflows/release.yml');
+    const pushContext = createTestJobContext({ eventName: 'push' });
+    expect(
+      evaluateWorkflowIf(
+        getMultilineIfExpression(getJobBlock(workflow, 'test')),
+        pushContext
+      )
+    ).toBe(true);
+    for (const job of [
+      'lint',
+      'test-compilation',
+      'check-file-line-limits',
+      'validate-docs',
+    ]) {
+      pushContext.needs[job].result = 'success';
+    }
+    pushContext.needs.test = { result: 'success' };
+    const manualContext = getManualReleaseContext({ releaseMode: 'instant' });
+    for (const [job, context] of [
+      ['release', pushContext],
+      ['instant-release', manualContext],
+    ]) {
+      const block = getJobBlock(workflow, job);
+      expect(block).toContain('        npm-audit,');
+      const condition = getMultilineIfExpression(block);
+      for (const result of ['success', 'failure', 'skipped', 'cancelled']) {
+        context.needs['npm-audit'].result = result;
+        expect(evaluateWorkflowIf(condition, context)).toBe(
+          result === 'success'
+        );
+      }
+    }
+  });
 
   it('runs lint and tests before an instant manual release', () => {
     const workflow = readWorkflow('.github/workflows/release.yml');
@@ -612,7 +697,9 @@ describe('manual release quality gates', () => {
       )
     ).toBe(false);
   });
+});
 
+describe('manual changeset pull requests', () => {
   it('waits for successful lint before creating a manual changeset PR', () => {
     const workflow = readWorkflow('.github/workflows/release.yml');
     const changesetPrJob = getJobBlock(workflow, 'changeset-pr');

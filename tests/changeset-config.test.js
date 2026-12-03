@@ -14,12 +14,13 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { describe, it, expect } from 'test-anywhere';
+import { parse } from 'yaml';
 import {
   HANG_GUARD_MS,
   removeFixture,
   runBounded,
 } from './helpers/bounded-run.js';
-import { itUnless, sandboxed } from './helpers/skip.js';
+import { itUnless, noPosixShell, sandboxed } from './helpers/skip.js';
 
 const config = JSON.parse(readFileSync('.changeset/config.json', 'utf8'));
 
@@ -211,3 +212,29 @@ describe('credential-free PR release versioning', () => {
     );
   });
 });
+
+itUnless(sandboxed, noPosixShell)(
+  'the versioning dry run skips when no changeset is pending',
+  () => {
+    const workflow = parse(
+      readFileSync('.github/workflows/release.yml', 'utf8')
+    );
+    const step = workflow.jobs.lint.steps.find(
+      ({ name }) => name === 'Dry-run release versioning (PR only)'
+    );
+    const cwd = mkdtempSync(join(tmpdir(), 'empty-changesets-'));
+    try {
+      mkdirSync(join(cwd, '.changeset'));
+      writeFileSync(join(cwd, '.changeset/README.md'), '# Changesets');
+      const result = spawnSync(
+        'bash',
+        ['-e', '-c', `npm() { return 73; }\n${step.run}`],
+        { cwd, encoding: 'utf8' }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /No changesets to version/);
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }
+);

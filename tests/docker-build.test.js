@@ -24,11 +24,11 @@ function getWorkflowJob(workflow, jobName) {
 describe('pull-request Docker build check', () => {
   const dockerBuildJob = getWorkflowJob(releaseWorkflow, 'docker-build');
 
-  it('runs on pull requests with code changes', () => {
+  it('validates Docker configuration even on documentation-only pull requests', () => {
     expect(dockerBuildJob).not.toBe('');
     expect(dockerBuildJob).toContain('needs: [detect-changes]');
     expect(dockerBuildJob).toContain(
-      "if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-code-changed == 'true'"
+      "if: github.event_name == 'pull_request'\n"
     );
     expect(dockerBuildJob).toContain('timeout-minutes:');
   });
@@ -74,7 +74,7 @@ describe('pull-request Docker build check', () => {
       'docker-publish-config'
     );
     expect(publishConfigJob).toContain(
-      'needs: [release, instant-release, release-preflight]'
+      'needs: [release, instant-release, release-preflight, npm-audit]'
     );
     expect(dockerBuildJob).not.toContain('release');
   });
@@ -88,6 +88,14 @@ describe('Docker build configuration', () => {
     expect(config.errors).toEqual([]);
     expect(config.dockerfile).toBe('./Dockerfile');
     expect(config.context).toBe('.');
+  });
+
+  it('fails an explicitly configured missing Dockerfile', () => {
+    const config = evaluateDockerBuildConfig({
+      env: { DOCKERFILE: 'missing.Dockerfile' },
+    });
+    expect(config.enabled).toBe(false);
+    expect(config.errors[0]).toContain('missing.Dockerfile');
   });
 
   it('enables the build when a Dockerfile exists', () => {

@@ -2,6 +2,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { HttpError, retryRead } from './github-api.mjs';
 
 function lockedVersions(lock) {
   if (
@@ -40,7 +41,7 @@ async function deprecation({ name, version }, fetchManifest) {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) {
-    throw new Error(`registry returned HTTP ${response.status}`);
+    throw new HttpError(response.status, response.statusText);
   }
 
   const manifest = await response.json();
@@ -56,7 +57,11 @@ async function deprecation({ name, version }, fetchManifest) {
   return manifest.deprecated;
 }
 
-export async function checkDeprecatedPackages(lock, fetchManifest = fetch) {
+export async function checkDeprecatedPackages(
+  lock,
+  fetchManifest = fetch,
+  retryOptions
+) {
   const packages = lockedVersions(lock);
   const deprecated = [];
   const errors = [];
@@ -71,7 +76,10 @@ export async function checkDeprecatedPackages(lock, fetchManifest = fetch) {
 
       const [id, identity] = entry;
       try {
-        const message = await deprecation(identity, fetchManifest);
+        const message = await retryRead(
+          () => deprecation(identity, fetchManifest),
+          retryOptions
+        );
         if (message) {
           deprecated.push(`${id}: ${message}`);
         }

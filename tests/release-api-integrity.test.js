@@ -140,6 +140,22 @@ describe('required release API evidence', () => {
     }
   );
   itUnless(sandboxed)(
+    'retries a transient HTTP failure and truncated PR page before sending one patch',
+    async () => {
+      const result = await rehearse('format-release-notes', {
+        prs: [
+          { code: 1, error: 'HTTP 502' },
+          { body: '[' },
+          { body: [[{ title: 'feature', number: 7 }]] },
+        ],
+      });
+      assert.equal(result.code, 0, result.stderr);
+      assert.match(result.patch.body, /#7/);
+      assert.equal(result.calls.match(/--slurp/g).length, 3);
+      assert.equal(result.calls.match(/PATCH/g).length, 1);
+    }
+  );
+  itUnless(sandboxed)(
     'accepts a valid empty PR page and succeeds after a refused attempt',
     async () => {
       const failed = await rehearse('format-release-notes', {

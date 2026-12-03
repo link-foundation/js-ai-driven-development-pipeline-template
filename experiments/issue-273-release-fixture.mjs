@@ -2,6 +2,7 @@
 import { register } from 'command-stream';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 const fixture = JSON.parse(readFileSync(process.env.RELEASE_FIXTURE, 'utf8'));
+let lookupAttempt = 0;
 register('gh', ({ args, stdin }) => {
   appendFileSync(
     `${process.env.RELEASE_FIXTURE}.calls`,
@@ -11,9 +12,12 @@ register('gh', ({ args, stdin }) => {
     writeFileSync(`${process.env.RELEASE_FIXTURE}.patch`, stdin || '');
     return { code: 0, stdout: '{}' };
   }
-  const lookup = args.some((arg) => arg.includes('/commits/'))
+  const evidence = args.some((arg) => arg.includes('/commits/'))
     ? fixture.prs
     : fixture.release;
+  const lookup = Array.isArray(evidence)
+    ? evidence[Math.min(lookupAttempt++, evidence.length - 1)]
+    : evidence;
   return {
     code: lookup.code ?? 0,
     stdout:

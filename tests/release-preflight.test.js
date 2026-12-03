@@ -3,6 +3,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  buildPublishFailureGuidance,
+  isNonRetryableFailure,
+} from '../scripts/publish-failure-classifier.mjs';
+import { publishWithRetry } from '../scripts/publish-retry.mjs';
 import { itUnless, sandboxed } from './helpers/skip.js';
 
 const SCRIPT = 'scripts/preflight-credentials.sh';
@@ -114,7 +119,7 @@ describe('release-preflight workflow wiring', () => {
     expect(releaseBlock).toContain('        release-preflight,');
     expect(instantBlock).toContain('        release-preflight,');
     expect(dockerConfigBlock).toContain(
-      'needs: [release, instant-release, release-preflight]'
+      'needs: [release, instant-release, release-preflight, npm-audit]'
     );
 
     for (const block of [releaseBlock, instantBlock, dockerConfigBlock]) {
@@ -122,16 +127,14 @@ describe('release-preflight workflow wiring', () => {
     }
   });
 
-  it('fails on main and manual instant releases, reports on pull requests', () => {
+  it('runs only on main pushes and instant releases on main', () => {
     const preflightBlock = getJobBlock(WORKFLOW, 'release-preflight');
 
+    expect(preflightBlock).toContain("github.ref == 'refs/heads/main' &&");
     expect(preflightBlock).toContain(
-      "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+      "github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant'"
     );
-    expect(preflightBlock).toContain(
-      "github.event_name == 'workflow_dispatch' && github.event.inputs.release_mode == 'instant'"
-    );
-    expect(preflightBlock).toContain("&& 'release' || 'report'");
+    expect(preflightBlock).toContain('PREFLIGHT_MODE: release');
   });
 
   it('passes the publishing credentials to the probe', () => {
@@ -161,7 +164,7 @@ describe('release-preflight workflow wiring', () => {
 
 describe('release-preflight probe behaviour (offline, curl stub)', () => {
   itUnless(sandboxed)(
-    'passes in release mode when OIDC publishing is available',
+    'verifies the package mapping and diagnoses a rejected direct npm publish',
     async () => {
       const fixtures = makeFixtures();
       const { code, stdout } = await runPreflight(
@@ -170,7 +173,10 @@ describe('release-preflight probe behaviour (offline, curl stub)', () => {
       );
 
       expect(code).toBe(0);
-      expect(stdout).toContain('npm OIDC package exchange verified');
+      expect(stdout).toContain(
+        'npm OIDC identity and package mapping verified'
+      );
+      expect(stdout).toContain('npm direct-publish authorization unverified');
       expect(readFileSync(join(fixtures, 'requests'), 'utf8')).toContain(
         'audience=npm%3Aregistry.npmjs.org'
       );
@@ -178,6 +184,25 @@ describe('release-preflight probe behaviour (offline, curl stub)', () => {
         '/exchange/package/%40link-foundation%2Fexample-package-name'
       );
       expect(stdout).not.toContain('private-fixture');
+
+      const output = 'npm error E403: workflow can stage but cannot publish';
+      const rejected = await publishWithRetry({
+        publish: async () => ({
+          success: false,
+          output,
+          error: Object.assign(new Error(output), {
+            nonRetryable: isNonRetryableFailure(output),
+          }),
+        }),
+        verify: async () => {
+          throw new Error('Rejected direct writes must not be verified');
+        },
+      });
+      expect(rejected.success).toBe(false);
+      expect(rejected.publishAttempts).toBe(1);
+      expect(
+        buildPublishFailureGuidance('fixture', rejected.error.message)
+      ).toContain('Allowed actions → npm publish');
     }
   );
 
@@ -349,7 +374,9 @@ describe('npm OIDC package exchange regression', () => {
           fixtures
         );
         expect(code).toBe(1);
-        expect(stdout).not.toContain('npm OIDC package exchange verified');
+        expect(stdout).not.toContain(
+          'npm OIDC identity and package mapping verified'
+        );
         expect(stdout).not.toContain('private-fixture');
       }
     );
@@ -370,7 +397,9 @@ describe('npm OIDC package exchange regression', () => {
           fixtures
         );
         expect(code).toBe(1);
-        expect(stdout).not.toContain('npm OIDC package exchange verified');
+        expect(stdout).not.toContain(
+          'npm OIDC identity and package mapping verified'
+        );
       }
     );
   }
@@ -415,7 +444,9 @@ describe('npm OIDC package exchange regression', () => {
       );
       expect(code).toBe(0);
       expect(stdout).toContain('bootstrap');
-      expect(stdout).not.toContain('npm OIDC package exchange verified');
+      expect(stdout).not.toContain(
+        'npm OIDC identity and package mapping verified'
+      );
     }
   );
   for (const [packageStatus, expected] of [

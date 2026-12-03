@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, it, expect } from 'test-anywhere';
 
 import {
@@ -119,6 +120,33 @@ describe('land-via-pull-request', () => {
 
     expect(attempts).toBe(1);
     expect(thrown?.message).toContain('base branch policy prohibits');
+  });
+
+  it('retries transient CLI reads with backoff and still surfaces a failing check', async () => {
+    const messages = [
+      'HTTP 502',
+      'unexpected end of JSON input',
+      'connection reset by peer',
+      'Pipeline Status failure',
+    ];
+    const delays = [];
+    let attempts = 0;
+    await assert.rejects(
+      waitForPullRequestChecks({
+        runner: async () => ({
+          code: 1,
+          stderr: messages[attempts++],
+          stdout: '',
+        }),
+        url: 'https://example.invalid/pr/1',
+        delayMs: 1,
+        sleepFn: async (ms) => delays.push(ms),
+        logger: silentLogger,
+      }),
+      /Pipeline Status failure/
+    );
+    expect(attempts).toBe(4);
+    expect(delays).toEqual([1, 2, 4]);
   });
 
   it('retries only the short race before pull-request checks are discovered', async () => {
@@ -424,6 +452,26 @@ describe('release landing failures and reuse', () => {
     expect(runner.calls.some((call) => call.startsWith('gh pr create'))).toBe(
       false
     );
+  });
+
+  it('retries a transient lookup before reusing a pull request', async () => {
+    let calls = 0;
+    const runner = async () => {
+      calls++;
+      if (calls === 1) {
+        return { code: 1, stderr: 'HTTP 502' };
+      }
+      return { code: 0, stdout: 'https://example.invalid/pr/9\n' };
+    };
+    expect(
+      await findOpenPullRequest({
+        runner,
+        head: 'release/1.2.3-77',
+        base: 'main',
+        logger: silentLogger,
+      })
+    ).toBe('https://example.invalid/pr/9');
+    expect(calls).toBe(2);
   });
 
   it('reports no open pull request when the lookup itself fails', async () => {

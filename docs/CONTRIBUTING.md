@@ -152,8 +152,10 @@ Changesets explicitly uses Prettier in `.changeset/config.json`, matching
 selects Deno for any `deno.json`, independently of the npm package-manager
 declaration. PR lint checks dry-run `npm run changeset:version` after the fresh
 merge simulation and restore the generated metadata and consumed fragments.
-This requires no publishing credentials and runs independently of release
-credential preflight.
+The dry run skips when there are no pending fragments. Live credential
+preflight runs on default-branch pushes and instant-release dispatches on that
+branch. npm OIDC exchange verifies the workflow identity and package mapping.
+Direct publishing requires **Allowed actions → npm publish** in npm.
 
 ### Multiple Changesets
 
@@ -245,8 +247,11 @@ Set `CI_SCRIPTS_DEBUG=1` for optional dependency and hook installation tracing.
 
 ### Dependency advisories
 
-The Security workflow audits every committed npm lock with
-`scripts/npm-audit-report.mjs`. Every advisory, at any severity, becomes an
+The reusable npm lock audit runs `scripts/npm-audit-report.mjs` for every
+committed npm lock. Security calls it on pull requests, schedules, and manual
+runs. The release workflow calls it on default-branch pushes and instant
+release dispatches. Both release paths require audit success at their source
+revision before creating a version or publishing. Every advisory, at any severity, becomes an
 annotation and a row in the step summary, so a green run states what it
 accepted. Pull requests and pushes fail at `high`, the same level as
 `dependency-review`: a moderate advisory with no patched release would
@@ -284,7 +289,12 @@ before the timed suite, which still runs every test within its existing budget.
 files recursively, including shipped examples and local actions. Historical
 case studies and development logs are data outside this gate. An empty
 inventory or a failed file check is an error. CodeQL also scans the shipped
-examples. Deprecated dependencies are not allowlisted: replace or override
+examples. On supported Node versions, ambiguous `.js` files must pass an explicit
+CommonJS or ES module syntax check. CodeQL maintainer-reviewed dismissals are
+recorded in `.github/codeql/accepted-findings.json` with the SARIF rule ID,
+primary location path and line hash, a link to the dismissed alert, and a
+reason. The gate rejects stale entries when their rule ran and no longer matches.
+Deprecated dependencies are not allowlisted: replace or override
 them. Artifact compatibility decisions and their probes are
 documented in the [artifact action](../.github/actions/artifact-transport/README.md);
 desktop ones in [universal-app/compat](../examples/universal-app/compat/README.md).
@@ -299,10 +309,13 @@ from broken-link reports. Only a positive link count and a report permit the
 check step to proceed; exit 2 then goes through the existing transient re-check,
 archive suggestions and final failure step. Empty scans and missing reports fail.
 
-Read-only jobs cancel superseded checks on both main and PR refs. Writers retain
-the shared repository queue with cancellation disabled. The status gate accepts
-a superseded cancellation only for a job whose tested workflow explicitly allows
-it; a current-head cancellation or a cancelled writer still fails.
+Read-only jobs share a cancellation group for PR synchronize events. Push jobs
+use per-commit groups and other events use per-run groups. Writers retain the
+shared repository queue with cancellation disabled. Each default-branch push
+runs the full runtime matrix, and Pipeline Status requires explicit success for
+its required checks. Pull requests compare the tested synthetic merge with its
+first parent. Push change detection compares the full event range and uses the
+tracked tree when that range is unavailable.
 
 ### npm package size and platform binaries
 

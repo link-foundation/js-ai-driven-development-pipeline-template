@@ -9,17 +9,33 @@ import {
 } from './helpers/bounded-run.js';
 import { itUnless, sandboxed } from './helpers/skip.js';
 
-function isAlive(pid) {
+function isAlive(
+  pid,
+  {
+    platform = process.platform,
+    readStat = readFileSync,
+    signal = process.kill,
+  } = {}
+) {
+  // A killed orphan stays a zombie until init reaps it.
+  if (platform === 'linux') {
+    try {
+      const stat = readStat(`/proc/${pid}/stat`, 'utf8');
+      const state = stat.slice(stat.lastIndexOf(')') + 1).trimStart()[0];
+      if (state) {
+        return state !== 'Z';
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return false;
+      }
+    }
+  }
   try {
-    process.kill(pid, 0);
+    signal(pid, 0);
+    return true;
   } catch (error) {
     return error.code === 'EPERM';
-  }
-  // A killed orphan stays a zombie until init reaps it; some containers never do.
-  try {
-    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1][0] !== 'Z';
-  } catch {
-    return true;
   }
 }
 
@@ -27,12 +43,27 @@ function isAlive(pid) {
 // like cmd.exe starting npx: only a tree kill ends both.
 const PARENT = `
 const { spawn } = require('node:child_process');
-const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+const grandchild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
   stdio: 'inherit',
 });
 console.log('grandchild ' + grandchild.pid);
 setInterval(() => {}, 1000);
 `;
+
+it('observes a reaped Linux PID even if the earlier zero-signal probe would succeed', () => {
+  let signals = 0;
+  const alive = isAlive(42, {
+    platform: 'linux',
+    signal: () => {
+      signals++;
+    },
+    readStat: () => {
+      throw Object.assign(new Error('PID disappeared'), { code: 'ENOENT' });
+    },
+  });
+  expect(alive).toBe(false);
+  expect(signals).toBe(0);
+});
 
 describe('killTree', () => {
   it('kills the whole tree with taskkill on Windows', () => {
@@ -114,10 +145,12 @@ describe('runBounded', () => {
       const pid = Number(/grandchild (\d+)/.exec(failure.stdout)?.[1]);
       assert.ok(pid > 0, `no grandchild pid in ${failure.stdout}`);
       // taskkill returns before Windows finishes tearing processes down.
-      for (let attempt = 0; attempt < 50 && isAlive(pid); attempt++) {
+      let alive = isAlive(pid);
+      for (let attempt = 0; attempt < 50 && alive; attempt++) {
         await new Promise((done) => setTimeout(done, 100));
+        alive = isAlive(pid);
       }
-      expect(isAlive(pid)).toBe(false);
+      expect(alive).toBe(false);
     }
   );
 

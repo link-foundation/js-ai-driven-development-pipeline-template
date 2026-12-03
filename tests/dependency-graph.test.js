@@ -54,7 +54,7 @@ describe('dependency graph prerequisite', () => {
     'allows enabled graphs and warns on a plain disabled response in PRs',
     () => {
       expect(probe('enabled').output).toContain('state=enabled');
-      const result = probe('gh: Forbidden (HTTP 403)');
+      const result = probe('gh: Dependency graph is disabled (HTTP 403)');
       expect(result.status).toBe(0);
       expect(result.calls).toBe(1);
       expect(result.output).toContain('enabled=false\nstate=disabled');
@@ -68,6 +68,16 @@ describe('dependency graph prerequisite', () => {
     const result = probe('gh: Forbidden (HTTP 403)', '--require');
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('::error::');
+    expect(result.stdout).toContain('repository contents access');
+    for (const reason of [
+      'Forbidden',
+      'Resource not accessible by integration',
+    ]) {
+      const pr = probe(`gh: ${reason} (HTTP 403)`);
+      expect(pr.status).toBe(0);
+      expect(pr.calls).toBe(1);
+      expect(pr.output).toContain('state=unavailable');
+    }
   });
   itShell(
     'retries ambiguous answers without diagnosing a disabled graph',
@@ -77,13 +87,13 @@ describe('dependency graph prerequisite', () => {
         'gh: secondary rate limit (HTTP 403)',
         'gh: Service unavailable (HTTP 503)',
         'network unavailable',
-        'gh: Unauthorized (HTTP 401)',
-        'gh: Not Found (HTTP 404)',
+        'gh: Too many requests (HTTP 429)',
+        'gh: unexpected end of JSON input',
       ]) {
         const result = probe(answer);
         expect(result.status).toBe(0);
         expect(result.calls).toBe(2);
-        expect(result.output).toContain('state=unknown');
+        expect(result.output).toContain('state=unavailable');
         expect(result.stdout).not.toContain('is disabled');
         expect(probe(answer, '--require').status).toBe(1);
       }

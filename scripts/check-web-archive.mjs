@@ -34,6 +34,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
   extractErrorsSection,
+  REPORT_LINK,
+  reportLink,
   validateLycheeReport,
 } from './lychee-report.mjs';
 
@@ -88,11 +90,13 @@ export function extractBrokenLinks(content) {
   // anchors the match. Any link shape then qualifies, including the non-HTTP
   // failures (a missing local file, an unresolvable root-relative link) that
   // the Wayback Machine cannot answer.
-  const entryPattern =
-    /^\s*(?:\*|-)\s+\[(?:4\d\d|5\d\d|ERROR|TIMEOUT|UNKNOWN)\]\s+<?([^\s>|)]+)>?/gim;
+  const entryPattern = new RegExp(
+    String.raw`^[ \t]*(?:\*|-)[ \t]+\[(?:4\d\d|5\d\d|ERROR|TIMEOUT|UNKNOWN)\][ \t]+${REPORT_LINK}`,
+    'gim'
+  );
   let match;
   while ((match = entryPattern.exec(section)) !== null) {
-    const link = match[1].trim().replace(/[.,;!?]+$/, '');
+    const link = reportLink(match[1], match[2]);
     if (!link) {
       continue;
     }

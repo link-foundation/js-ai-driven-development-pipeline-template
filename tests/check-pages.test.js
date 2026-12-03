@@ -22,7 +22,10 @@ const itShell = itUnless(sandboxed, noPosixShell);
 function runCheck({ pagesStatus, buildType = 'workflow', mode }) {
   const dir = mkdtempSync(join(tmpdir(), 'pages-'));
   try {
-    writeFileSync(join(dir, 'pages_status'), String(pagesStatus));
+    writeFileSync(
+      join(dir, 'pages_status'),
+      `${[pagesStatus].flat().join('\n')}\n`
+    );
     writeFileSync(join(dir, 'build_type'), `${buildType}\n`);
     const output = join(dir, 'output');
     const result = spawnSync('bash', [SCRIPT], {
@@ -33,6 +36,7 @@ function runCheck({ pagesStatus, buildType = 'workflow', mode }) {
         PAGES_FIXTURE_DIR: dir,
         REPOSITORY: 'owner/repo',
         PAGES_MODE: mode,
+        PAGES_RETRY_SECONDS: '0',
         GITHUB_OUTPUT: output,
       },
     });
@@ -95,6 +99,18 @@ describe('check-pages.sh', () => {
     );
   });
 
+  itShell('retries transient reads and leaves a stable 404 final', () => {
+    const recovered = runCheck({
+      pagesStatus: [502, 429, 200],
+      mode: 'require',
+    });
+    expect(recovered.output).toBe('enabled=true\n');
+    expect(recovered.requests.trim().split('\n').length).toBe(3);
+    const disabled = runCheck({ pagesStatus: [404, 200], mode: 'require' });
+    expect(disabled.status).toBe(1);
+    expect(disabled.requests.trim().split('\n').length).toBe(1);
+  });
+
   itShell('fails closed on any other API error', () => {
     for (const mode of ['warn', 'require']) {
       const result = runCheck({ pagesStatus: 500, mode });
@@ -112,7 +128,7 @@ describe('check-pages.sh', () => {
       'utf8'
     ).replaceAll('\r\n', '\n');
     const job = workflow
-      .split('\n  web-build:')[1]
+      .split('\n  pages-prerequisite:')[1]
       .split('\n  pages-deploy:')[0];
 
     expect(job).toMatch(/permissions:\n\s+contents: read\n\s+pages: read/);
@@ -121,7 +137,8 @@ describe('check-pages.sh', () => {
       job.indexOf('actions/configure-pages')
     );
     expect(job).toContain(
-      "PAGES_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'require' || 'warn' }}"
+      "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
     );
+    expect(job).toContain('PAGES_MODE: require');
   });
 });

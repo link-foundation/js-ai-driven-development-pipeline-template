@@ -249,6 +249,24 @@ describe('re-check requests', () => {
     expect(result.recovered).toEqual(['https://a.example/x']);
   });
 
+  it('keeps GET 404 and unchecked URL fragments unresolved even if HEAD would pass', async () => {
+    const calls = [];
+    const result = await recheckUnanswered(
+      ['https://a.example/missing', 'https://a.example/page#absent'],
+      {
+        accept: '200..=299',
+        userAgent: 'lychee',
+        fetchImpl: async (url, { method }) => {
+          calls.push([url, method]);
+          return { status: method === 'HEAD' ? 200 : 404 };
+        },
+      }
+    );
+    expect(calls).toEqual([['https://a.example/missing', 'GET']]);
+    expect(result.recovered).toEqual([]);
+    expect(result.stillBroken.length).toBe(2);
+  });
+
   it('sends the request the way lychee was configured to', async () => {
     let seen;
     await recheckUnanswered(['https://a.example/x'], {
@@ -261,7 +279,7 @@ describe('re-check requests', () => {
     });
 
     expect(seen.url).toBe('https://a.example/x');
-    expect(seen.init.method).toBe('HEAD');
+    expect(seen.init.method).toBe('GET');
     expect(seen.init.headers['user-agent']).toBe('my-checker/2.0');
   });
 });

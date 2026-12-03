@@ -24,6 +24,20 @@ const report = readFileSync(
   'utf-8'
 );
 
+it('preserves explicit Lychee URLs and excludes successful redirects from Wayback lookup', () => {
+  const content = [
+    '## Errors per input',
+    '* [404] <https://example.com/docs.> | Rejected status code: 404',
+    '* [404] <https://example.com/path(part)> | Rejected status code: 404',
+    '## Redirects per input',
+    '* [404] <https://example.com/redirect>',
+  ].join('\n');
+  assert.deepEqual(extractBrokenLinks(content).urls, [
+    'https://example.com/docs.',
+    'https://example.com/path(part)',
+  ]);
+});
+
 describe('lychee summary evidence', () => {
   it('accepts the captured real failed report', () => {
     assert.doesNotThrow(() => validateLycheeReport(report, true, true));

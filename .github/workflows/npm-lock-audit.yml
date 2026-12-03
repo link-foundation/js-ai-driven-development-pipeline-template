@@ -1,0 +1,55 @@
+name: npm lock audit
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Match the calling workflow's checkout revision, including synthetic PR merges.
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  npm-audit:
+    name: Audit npm lock (${{ matrix.directory }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-npm-audit-${{ matrix.directory }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        directory:
+          ['.', examples/universal-app, .github/actions/artifact-transport]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Every advisory is annotated and listed in the step summary; only
+      # `high` and above fail pull requests, so a moderate advisory with no
+      # patched release cannot block every contributor. The weekly run also
+      # fails on a moderate advisory that `npm audit fix` resolves without
+      # --force, which is the signal that someone has work to do.
+      - name: Audit current lock
+        working-directory: ${{ matrix.directory }}
+        env:
+          AUDIT_DIR: ${{ matrix.directory }}
+          AUDIT_LEVEL: high
+          AUDIT_FIXABLE_LEVEL: ${{ github.event_name == 'schedule' && 'moderate' || '' }}
+        run: bash "$GITHUB_WORKSPACE/scripts/run-with-budget-warning.sh" 120 "npm security audit" node "$GITHUB_WORKSPACE/scripts/npm-audit-report.mjs"
+
+      - name: Check live npm deprecations
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.directory }}
+        env:
+          DEPRECATED_FAIL: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+        run: bash "$GITHUB_WORKSPACE/scripts/run-with-budget-warning.sh" 120 "Live npm deprecation check" node "$GITHUB_WORKSPACE/scripts/check-deprecated-packages.mjs" package-lock.json

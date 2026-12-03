@@ -134,7 +134,11 @@ check_npm_oidc() {
   case "$status" in
     200 | 201)
       if printf '%s' "$payload" | json_string token >/dev/null; then
-        ok 'npm OIDC package exchange verified (returned token discarded)'
+        ok 'npm OIDC identity and package mapping verified (returned token discarded)'
+        echo '::notice title=npm direct-publish authorization unverified::Confirm Allowed actions → npm publish in the package trusted publisher settings.'
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          echo 'npm direct-publish authorization remains unverified. Confirm **Allowed actions → npm publish** in the package trusted publisher settings.' >> "$GITHUB_STEP_SUMMARY"
+        fi
       else
         bad 'npm OIDC package exchange response is malformed'
       fi

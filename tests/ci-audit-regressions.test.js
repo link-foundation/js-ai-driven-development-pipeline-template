@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { parse } from 'yaml';
 import { describe, it } from 'test-anywhere';
 import { itUnless, noPosixShell, sandboxed } from './helpers/skip.js';
 
@@ -68,6 +69,29 @@ describe('CI audit regressions', () => {
     assert.doesNotMatch(config, /^\s*-\s*examples\//m);
   });
 
+  it('lets the Pages build and artifact upload run independently of repository settings', () => {
+    const workflow = readText('.github/workflows/example-app.yml');
+    const build = workflow
+      .split('  web-build:')[1]
+      .split('  pages-prerequisite:')[0];
+    const prerequisite = workflow
+      .split('  pages-prerequisite:')[1]
+      .split('  pages-deploy:')[0];
+    assert.match(build, /Upload GitHub Pages artifact/);
+    assert.doesNotMatch(build, /needs:|check-pages\.sh|configure-pages/);
+    assert.match(
+      prerequisite,
+      /github.event_name == 'push' && github.ref == 'refs\/heads\/main'/
+    );
+    assert.match(prerequisite, /pages: read/);
+    assert.match(prerequisite, /PAGES_MODE: require/);
+    assert.match(prerequisite, /check-pages\.sh/);
+    assert.match(
+      workflow.split('  pipeline-status:')[1],
+      /- pages-prerequisite/
+    );
+  });
+
   it('keeps Pages deployment permissions and preconditions', () => {
     const workflow = readText('.github/workflows/example-app.yml');
     const job = workflow
@@ -77,7 +101,7 @@ describe('CI audit regressions', () => {
       job,
       /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/
     );
-    assert.match(job, /needs: \[web-build\]/);
+    assert.match(job, /needs: \[web-build, pages-prerequisite\]/);
     assert.match(
       job,
       /permissions:\n(?:\s+#[^\n]*\n)*\s+contents: read\n\s+pages: write\n\s+id-token: write\n\s+environment:/
@@ -103,6 +127,25 @@ describe('CI audit regressions', () => {
     );
   });
 
+  it('gives each example runner OS a single npm cache publisher', () => {
+    const { jobs } = parse(readText('.github/workflows/example-app.yml'));
+    const setup = (job) =>
+      jobs[job].steps.find((step) =>
+        step.uses?.startsWith('actions/setup-node@')
+      ).with;
+    assert.equal(setup('web-build').cache, 'npm');
+    assert.equal(
+      setup('desktop-package').cache,
+      "${{ runner.os != 'Linux' && 'npm' || '' }}"
+    );
+    for (const job of ['desktop-package', 'android-build', 'ios-build']) {
+      assert.equal(setup(job)['package-manager-cache'], false);
+      assert.ok(jobs[job].steps.some((step) => step.run?.includes('npm ci')));
+    }
+    assert.equal(setup('android-build').cache, undefined);
+    assert.equal(setup('ios-build').cache, undefined);
+  });
+
   it('installs artifact dependencies without deprecated packages', () => {
     const lock = JSON.parse(
       readFileSync(
@@ -117,12 +160,15 @@ describe('CI audit regressions', () => {
       []
     );
   });
+});
 
+describe('JavaScript syntax gate', () => {
   for (const files of [
     { 'src/index.js': 'const broken = ;' },
     { 'scripts/nested/adapter.cjs': 'module.exports = ;' },
     { 'tests/nested/check.mjs': 'export const broken = ;' },
     {},
+    { 'untyped-esm.js': 'export const invalid = ;\n' },
   ]) {
     itUnless(sandboxed || noPosixShell)(
       `syntax gate rejects incomplete evidence: ${Object.keys(files).join(', ') || 'empty repository'}`,
@@ -162,6 +208,8 @@ describe('CI audit regressions', () => {
           join(root, 'examples/app/src/index.mjs'),
           'export const ready = true;'
         );
+        writeFileSync(join(root, 'cjs.js'), 'module.exports = {};');
+        writeFileSync(join(root, 'esm.js'), 'export const ok = true;');
         assert.equal(spawnSync('git', ['add', '.'], { cwd: root }).status, 0);
         const result = spawnSync(
           'bash',
@@ -169,7 +217,7 @@ describe('CI audit regressions', () => {
           { cwd: root, encoding: 'utf8' }
         );
         assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.match(result.stdout, /1 file\(s\), 0 failure\(s\)/);
+        assert.match(result.stdout, /3 file\(s\), 0 failure\(s\)/);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

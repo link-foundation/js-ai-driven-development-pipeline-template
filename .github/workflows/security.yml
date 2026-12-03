@@ -28,8 +28,8 @@ jobs:
     env:
       CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-codeql-${{ matrix.language }}
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-codeql-${{ matrix.language }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       actions: read
       contents: read
@@ -48,6 +48,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           config-file: ./.github/codeql/codeql-config.yml
+          # Repeated analyses of a SHA would try to save the same TRAP cache.
+          trap-caching: false
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@v4
@@ -74,8 +76,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-dependency-graph
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-dependency-graph
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     outputs:
       enabled: ${{ steps.graph.outputs.enabled }}
     steps:
@@ -102,8 +104,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-dependency-review
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-dependency-review
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       contents: read
       pull-requests: write
@@ -123,45 +125,12 @@ jobs:
           comment-summary-in-pr: on-failure
 
   npm-audit:
-    name: Audit npm lock (${{ matrix.directory }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Default-branch pushes audit in the release DAG.
+    if: github.event_name != 'push'
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-npm-audit-${{ matrix.directory }}
-      cancel-in-progress: true
-    strategy:
-      fail-fast: false
-      matrix:
-        directory:
-          ['.', examples/universal-app, .github/actions/artifact-transport]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      # Every advisory is annotated and listed in the step summary; only
-      # `high` and above fail pull requests, so a moderate advisory with no
-      # patched release cannot block every contributor. The weekly run also
-      # fails on a moderate advisory that `npm audit fix` resolves without
-      # --force, which is the signal that someone has work to do.
-      - name: Audit current lock
-        working-directory: ${{ matrix.directory }}
-        env:
-          AUDIT_DIR: ${{ matrix.directory }}
-          AUDIT_LEVEL: high
-          AUDIT_FIXABLE_LEVEL: ${{ github.event_name == 'schedule' && 'moderate' || '' }}
-        run: bash "$GITHUB_WORKSPACE/scripts/run-with-budget-warning.sh" 120 "npm security audit" node "$GITHUB_WORKSPACE/scripts/npm-audit-report.mjs"
-
-      - name: Check live npm deprecations
-        if: ${{ !cancelled() }}
-        working-directory: ${{ matrix.directory }}
-        env:
-          DEPRECATED_FAIL: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-        run: bash "$GITHUB_WORKSPACE/scripts/run-with-budget-warning.sh" 120 "Live npm deprecation check" node "$GITHUB_WORKSPACE/scripts/check-deprecated-packages.mjs" package-lock.json
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-npm-audit-workflow
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+    uses: ./.github/workflows/npm-lock-audit.yml
 
   # Terminal status gate: runs even when the jobs above fail or are
   # cancelled, and turns a `timeout-minutes` kill (reported as cancelled)
@@ -172,8 +141,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-pipeline-status
-      cancel-in-progress: true
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-pipeline-status
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     # A status function is required: without one the gate inherits the
     # implicit "every dependency succeeded" condition and is skipped in
     # exactly the runs it exists to report.

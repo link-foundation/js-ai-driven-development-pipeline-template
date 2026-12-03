@@ -13,7 +13,7 @@ describe('issue 287 workflow coverage', () => {
     it(`runs ${job} on manual dispatch with skipped change detection`, () => {
       const condition = release.jobs[job].if;
       assert.match(condition, /!cancelled\(\)/);
-      assert.match(condition, /github.event_name == 'workflow_dispatch'/);
+      assert.match(condition, /github.event_name != 'pull_request'/);
       // Evaluate the actual expression with the skipped dependency's empty outputs.
       const evaluate = (event, cancelled, outputs) => {
         const expression = condition

@@ -37,6 +37,8 @@ import {
   validatePullRequestPages,
 } from './github-api-evidence.mjs';
 
+import { readGhJson } from './github-api.mjs';
+
 // Import link-foundation libraries
 // Loaded through bootstrapDependencies: when installed helpers are unavailable,
 // this script reports the failure and writes its outputs, and the process
@@ -97,12 +99,10 @@ if (!releaseId || !version || !repository) {
 
 try {
   // Get current release body
-  const result = await $`gh api repos/${repository}/releases/${releaseId}`.run({
-    capture: true,
-  });
-  const releaseData = validateReleaseData(JSON.parse(result.stdout), {
-    id: releaseId,
-  });
+  const release = await readGhJson(() =>
+    $`gh api "repos/${repository}/releases/${releaseId}"`.run({ capture: true })
+  );
+  const releaseData = validateReleaseData(release, { id: releaseId });
 
   const currentBody = releaseData.body || '';
 
@@ -133,11 +133,12 @@ try {
     const source = commitHashes.length > 0 ? 'changelog' : 'workflow';
     console.log(`ℹ️ Looking up PR for commit ${commitSha} (from ${source})`);
 
-    const prResult =
-      await $`gh api "repos/${repository}/commits/${commitSha}/pulls" --paginate --slurp`.run(
+    const pulls = await readGhJson(() =>
+      $`gh api "repos/${repository}/commits/${commitSha}/pulls" --paginate --slurp`.run(
         { capture: true }
-      );
-    const prsData = validatePullRequestPages(JSON.parse(prResult.stdout));
+      )
+    );
+    const prsData = validatePullRequestPages(pulls);
     for (const pr of prsData) {
       if (
         !pr.title.toLowerCase().includes('version packages') &&
