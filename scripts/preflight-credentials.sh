@@ -9,7 +9,10 @@
 # answers an anonymous pull,push request with 200 and silently narrows the
 # grant to pull. The only form of the check that is not a guess is an
 # attempted write: POST /v2/<repo>/blobs/uploads/ -> 202 opens an upload
-# session, DELETE cancels it, nothing is stored and no tag moves.
+# session; nothing is stored and no tag moves. The verdict rests on that 202
+# alone. Cancelling the empty session (DELETE) is best-effort cleanup with its
+# own observed status: Docker Hub may answer it 401 with a delete-scope
+# challenge, which says nothing about push access.
 #
 # PREFLIGHT_MODE:
 #   release -- push to main / manual instant release. A refused credential
@@ -223,6 +226,61 @@ check_npm() {
   return 0
 }
 
+# Resolve the Location of an opened upload session to an absolute URL, but
+# only when it is a safe same-origin upload URL for this image: same scheme,
+# host and port as DOCKER_REGISTRY, no userinfo, and a path under
+# /v2/<image>/blobs/uploads/. Anything else is never sent the bearer token.
+safe_upload_url() {
+  node -e '
+    const [registry, image, location] = process.argv.slice(1);
+    try {
+      if (!location || /[\s\x00-\x1f\x7f]/.test(location)) process.exit(1);
+      const base = new URL(registry);
+      const url = new URL(location, base);
+      const prefix = "/v2/" + image + "/blobs/uploads/";
+      const rest = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : "";
+      if (
+        url.origin !== base.origin ||
+        url.username || url.password || url.hash ||
+        !/^[A-Za-z0-9._~%-]+$/.test(rest) ||
+        /%2[fF]|%5[cC]|^\.\.?$/.test(rest)
+      ) process.exit(1);
+      process.stdout.write(url.href);
+    } catch {
+      process.exit(1);
+    }
+  ' "$DOCKER_REGISTRY" "$1" "$2" 2>/dev/null
+}
+
+# Best-effort cancellation of the empty upload session. Its outcome is
+# reported on its own line and never changes the write verdict; neither the
+# token nor the Location (which carries upload state) is ever printed.
+cancel_docker_upload() {
+  local image="$1" location="$2" registry_token="$3" upload_url cancel_status
+  if [ -z "$location" ]; then
+    printf '  CLEANUP: not attempted -- the write probe returned no upload Location; the empty session expires on the registry\n'
+    return 0
+  fi
+  if ! upload_url=$(safe_upload_url "$image" "$location") || [ -z "$upload_url" ]; then
+    printf '  CLEANUP: not attempted -- the upload Location is not a same-origin upload URL for %s; the empty session expires on the registry\n' "$image"
+    return 0
+  fi
+  cancel_status=$(curl -sS --max-time "$CURL_TIMEOUT" -o /dev/null -w '%{http_code}' \
+    -X DELETE -H "Authorization: Bearer $registry_token" "$upload_url" 2>/dev/null)
+  case "$cancel_status" in
+    2??)
+      printf '  CLEANUP: upload session cancelled (%s)\n' "$cancel_status"
+      ;;
+    '' | 000)
+      printf '  CLEANUP: cancellation got no answer; the empty session was not confirmed cancelled and expires on the registry (no verdict on the credential)\n'
+      ;;
+    *)
+      printf '  CLEANUP: registry answered %s to the cancellation; the empty session was not cancelled and expires on the registry (no blob was stored; push access is decided by the 202 above)\n' "$cancel_status"
+      ;;
+  esac
+  return 0
+}
+
 check_docker_hub() {
   local image="${DOCKERHUB_IMAGE:-}"
   local username="${DOCKERHUB_USERNAME:-}"
@@ -232,6 +290,14 @@ check_docker_hub() {
 
   if [ -z "$image" ]; then
     printf '  SKIP: DOCKERHUB_IMAGE is not set -- Docker publishing is disabled (scripts/check-docker-publish.mjs)\n'
+    return 0
+  fi
+
+  # The image is interpolated into the token scope and the registry path, so
+  # only an OCI repository name keeps the grant scoped to this one image.
+  local name_component='[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*'
+  if ! [[ "$image" =~ ^${name_component}(/${name_component})*$ ]]; then
+    bad "DOCKERHUB_IMAGE is not a repository name (lowercase path components, no tag or digest) -- docker-publish would fail"
     return 0
   fi
 
@@ -266,12 +332,8 @@ check_docker_hub() {
 
   case "$status" in
     202)
-      # Cancel the opened upload session so nothing is stored.
-      if [ -n "$location" ]; then
-        curl -sS --max-time "$CURL_TIMEOUT" -o /dev/null -X DELETE \
-          -H "Authorization: Bearer $registry_token" "$location" 2>/dev/null || true
-      fi
-      ok "Docker Hub accepted a blob-upload write for ${image} (202; upload session cancelled)"
+      ok "Docker Hub accepted a blob-upload write for ${image} (202)"
+      cancel_docker_upload "$image" "$location" "$registry_token"
       ;;
     401 | 403)
       bad "Docker Hub refused the write for ${image} (${status}) -- the token cannot push this repository"
