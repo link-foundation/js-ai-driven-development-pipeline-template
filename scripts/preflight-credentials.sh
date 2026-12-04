@@ -237,7 +237,7 @@ safe_upload_url() {
       if (!location || /[\s\x00-\x1f\x7f]/.test(location)) process.exit(1);
       const base = new URL(registry);
       const url = new URL(location, base);
-      const prefix = `/v2/${image}/blobs/uploads/`;
+      const prefix = "/v2/" + image + "/blobs/uploads/";
       const rest = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : "";
       if (
         url.origin !== base.origin ||
