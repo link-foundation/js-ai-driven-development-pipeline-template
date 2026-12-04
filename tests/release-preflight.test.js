@@ -499,11 +499,11 @@ describe('npm OIDC package exchange regression', () => {
   }
 });
 
-// Issue #334: the 202 to the upload-session POST is the write verdict. The
+// The 202 to the upload-session POST is the write verdict. The
 // DELETE that cancels the empty session is cleanup with its own status:
 // Docker Hub can answer it 401 with a delete-scope challenge, which says
 // nothing about push access and must not be reported as a cancellation.
-describe('Docker Hub upload-session cancellation (issue #334)', () => {
+describe('Docker Hub upload-session cancellation', () => {
   const DOCKER_ENV = {
     PREFLIGHT_MODE: 'release',
     ACTIONS_ID_TOKEN_REQUEST_URL: OIDC_URL,

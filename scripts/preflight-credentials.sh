@@ -12,7 +12,7 @@
 # session; nothing is stored and no tag moves. The verdict rests on that 202
 # alone. Cancelling the empty session (DELETE) is best-effort cleanup with its
 # own observed status: Docker Hub may answer it 401 with a delete-scope
-# challenge, which says nothing about push access (issue #334).
+# challenge, which says nothing about push access.
 #
 # PREFLIGHT_MODE:
 #   release -- push to main / manual instant release. A refused credential

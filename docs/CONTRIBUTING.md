@@ -156,6 +156,11 @@ The dry run skips when there are no pending fragments. Live credential
 preflight runs on default-branch pushes and instant-release dispatches on that
 branch. npm OIDC exchange verifies the workflow identity and package mapping.
 Direct publishing requires **Allowed actions → npm publish** in npm.
+The Docker Hub probe passes only on a 202 to the blob-upload POST. Cancelling
+the empty upload session is separate cleanup: it runs only for a same-origin
+upload URL of the configured image, and its status (for example a 401
+delete-scope challenge) is printed on its own `CLEANUP` line without the token
+or Location. A refused POST remains fatal.
 
 ### Multiple Changesets
 
@@ -315,7 +320,11 @@ shared repository queue with cancellation disabled. Each default-branch push
 runs the full runtime matrix, and Pipeline Status requires explicit success for
 its required checks. Pull requests compare the tested synthetic merge with its
 first parent. Push change detection compares the full event range and uses the
-tracked tree when that range is unavailable.
+tracked tree when that range is unavailable. The detector never narrows a run
+from earlier workflow results: a head SHA does not identify the tested merge.
+Git records are read with `--raw -z`, and a `.gitkeep` change is ignored only
+when every side is a regular `100644` file that is empty or holds exactly the
+PR generator's marker line.
 
 ### npm package size and platform binaries
 
