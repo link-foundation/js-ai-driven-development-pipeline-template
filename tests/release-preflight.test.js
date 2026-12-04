@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'test-anywhere';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -42,12 +42,18 @@ function makeFixtures({
   oidcStatus = 200,
   exchangeStatus = 201,
   packageStatus = 200,
+  deleteStatus = 204,
+  location,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'preflight-fixtures-'));
   writeFileSync(join(dir, 'whoami_status'), String(whoamiStatus));
   writeFileSync(join(dir, 'whoami.json'), '{"username":"stub-user"}');
   writeFileSync(join(dir, 'token.json'), '{"token":"stub-registry-token"}');
   writeFileSync(join(dir, 'post_status'), String(postStatus));
+  writeFileSync(join(dir, 'delete_status'), String(deleteStatus));
+  if (location !== undefined) {
+    writeFileSync(join(dir, 'location'), location);
+  }
   writeFileSync(join(dir, 'oidc_status'), String(oidcStatus));
   writeFileSync(
     join(dir, 'oidc.json'),
@@ -491,4 +497,151 @@ describe('npm OIDC package exchange regression', () => {
       }
     );
   }
+});
+
+// Issue #334: the 202 to the upload-session POST is the write verdict. The
+// DELETE that cancels the empty session is cleanup with its own status:
+// Docker Hub can answer it 401 with a delete-scope challenge, which says
+// nothing about push access and must not be reported as a cancellation.
+describe('Docker Hub upload-session cancellation (issue #334)', () => {
+  const DOCKER_ENV = {
+    PREFLIGHT_MODE: 'release',
+    ACTIONS_ID_TOKEN_REQUEST_URL: OIDC_URL,
+    DOCKERHUB_IMAGE: 'acme/widget',
+    DOCKERHUB_USERNAME: 'acme',
+    DOCKERHUB_TOKEN: 'stub',
+  };
+  const SESSION =
+    '/v2/acme/widget/blobs/uploads/stub-session?_state=private-upload-state';
+
+  function deleteRequests(fixtures) {
+    const file = join(fixtures, 'requests');
+    return existsSync(file)
+      ? readFileSync(file, 'utf8')
+          .split('\n')
+          .filter((line) => line.startsWith('DELETE '))
+      : [];
+  }
+
+  function expectNoSecrets(stdout) {
+    expect(stdout).not.toContain('private-upload-state');
+    expect(stdout).not.toContain('stub-session');
+    expect(stdout).not.toContain('stub-registry-token');
+  }
+
+  itUnless(sandboxed)(
+    'reports a 401 cancellation separately and keeps the verified write',
+    async () => {
+      const fixtures = makeFixtures({ deleteStatus: 401, location: SESSION });
+      const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+
+      expect(code).toBe(0);
+      expect(stdout).toContain(
+        'Docker Hub accepted a blob-upload write for acme/widget (202)'
+      );
+      expect(stdout).toContain('registry answered 401 to the cancellation');
+      expect(stdout).not.toContain('upload session cancelled');
+      expect(stdout).not.toContain('FAIL:');
+      expectNoSecrets(stdout);
+      // The relative Location resolves against the registry origin.
+      expect(deleteRequests(fixtures)).toEqual([
+        `DELETE https://registry-1.docker.io${SESSION}`,
+      ]);
+    }
+  );
+
+  itUnless(sandboxed)(
+    'reports a confirmed cancellation only when the registry accepts it',
+    async () => {
+      const fixtures = makeFixtures({ deleteStatus: 204, location: SESSION });
+      const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+
+      expect(code).toBe(0);
+      expect(stdout).toContain('CLEANUP: upload session cancelled (204)');
+      expectNoSecrets(stdout);
+    }
+  );
+
+  itUnless(sandboxed)(
+    'reports an unanswered cancellation without a credential verdict',
+    async () => {
+      const fixtures = makeFixtures({ deleteStatus: '000', location: SESSION });
+      const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+
+      expect(code).toBe(0);
+      expect(stdout).toContain('cancellation got no answer');
+      expect(stdout).not.toContain('upload session cancelled');
+    }
+  );
+
+  itUnless(sandboxed)(
+    'keeps a refused POST fatal whatever the cancellation would answer',
+    async () => {
+      const fixtures = makeFixtures({
+        postStatus: 403,
+        deleteStatus: 401,
+        location: SESSION,
+      });
+      const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+
+      expect(code).toBe(1);
+      expect(stdout).toContain('refused the write for acme/widget (403)');
+      expect(stdout).not.toContain('CLEANUP:');
+      expect(deleteRequests(fixtures)).toEqual([]);
+    }
+  );
+
+  for (const [label, location] of [
+    ['a cross-origin', 'https://evil.example/v2/acme/widget/blobs/uploads/x'],
+    [
+      'a downgraded-scheme',
+      'http://registry-1.docker.io/v2/acme/widget/blobs/uploads/x',
+    ],
+    [
+      'a userinfo',
+      'https://user@registry-1.docker.io/v2/acme/widget/blobs/uploads/x',
+    ],
+    ['another repository', '/v2/acme/other/blobs/uploads/x'],
+    ['a traversal', '/v2/acme/widget/blobs/uploads/../../../other/x'],
+    ['an encoded-slash', '/v2/acme/widget/blobs/uploads/a%2F..%2Fb'],
+    ['a non-upload', '/v2/acme/widget/manifests/latest'],
+    ['a missing', ''],
+  ]) {
+    itUnless(sandboxed)(
+      `never sends the token to ${label} upload Location`,
+      async () => {
+        const fixtures = makeFixtures({ location });
+        const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+
+        expect(code).toBe(0);
+        expect(stdout).toContain(
+          'Docker Hub accepted a blob-upload write for acme/widget (202)'
+        );
+        expect(stdout).toContain('CLEANUP: not attempted');
+        expect(stdout).not.toContain('upload session cancelled');
+        expect(deleteRequests(fixtures)).toEqual([]);
+        if (location) {
+          expect(stdout).not.toContain(location);
+        }
+      }
+    );
+  }
+
+  itUnless(sandboxed)(
+    'rejects an image name that could widen the token scope',
+    async () => {
+      const fixtures = makeFixtures();
+      const { code, stdout } = await runPreflight(
+        {
+          ...DOCKER_ENV,
+          DOCKERHUB_IMAGE: 'acme/widget:pull,push&scope=repository:other/x',
+        },
+        fixtures
+      );
+
+      expect(code).toBe(1);
+      expect(stdout).toContain('DOCKERHUB_IMAGE is not a repository name');
+      expect(deleteRequests(fixtures)).toEqual([]);
+    }
+  );
 });
