@@ -24,7 +24,11 @@ for (const recover of [false, true]) {
       const write = (file, data) =>
         writeFileSync(join(cwd, file), data, { mode: 0o755 });
       function version(value) {
-        const pkg = { name: 'fixture', version: value };
+        const pkg = {
+          name: 'fixture',
+          version: value,
+          scripts: { 'changeset:version': 'sh version.sh' },
+        };
         write('package.json', JSON.stringify(pkg));
         write(
           'package-lock.json',
@@ -55,18 +59,17 @@ for (const recover of [false, true]) {
         }
         git('push', '-q', 'origin', 'main');
         git('checkout', '-q', '--detach', parent);
-        write('npx', '#!/bin/sh\nexit 0\n');
+        symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'));
         write(
-          'npm',
+          'version.sh',
           `#!/bin/sh
 set -eu
-test "$*" = "run changeset:version"
 set -- .changeset/*.md
 test "$#" = 1
 grep 'Change a' "$1"
 grep 'Change b' "$1"
 rm "$1"
-echo '{"name":"fixture","version":"1.0.1"}' > package.json
+node -e 'const pkg=require("./package.json");pkg.version="1.0.1";require("fs").writeFileSync("package.json",JSON.stringify(pkg,null,2)+"\\n")'
 `
         );
         execFileSync(
@@ -78,7 +81,7 @@ echo '{"name":"fixture","version":"1.0.1"}' > package.json
               ...process.env,
               GITHUB_SHA: parent,
               GITHUB_OUTPUT: join(cwd, 'outputs'),
-              PATH: `${cwd}:${process.env.PATH}`,
+              npm_config_offline: 'true',
             },
           }
         );
