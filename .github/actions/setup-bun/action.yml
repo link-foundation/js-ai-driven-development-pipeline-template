@@ -1,0 +1,33 @@
+name: Setup Bun with one retry
+description: Require a working Bun executable
+inputs:
+  bun-version:
+    description: Requested Bun version or range
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+    - if: steps.first.outcome == 'failure' || steps.first.outputs.bun-path == ''
+      shell: bash
+      run: sleep 5
+    - id: retry
+      if: steps.first.outcome == 'failure' || steps.first.outputs.bun-path == ''
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+    - shell: bash
+      env:
+        BUN_PATH: ${{ steps.retry.outcome == 'skipped' && steps.first.outputs.bun-path || steps.retry.outputs.bun-path }}
+        REQUESTED: ${{ inputs.bun-version }}
+      run: |
+        test -n "$BUN_PATH"
+        actual=$("$BUN_PATH" --version)
+        test -n "$actual"
+        if [[ "$REQUESTED" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          test "$actual" = "${REQUESTED#v}"
+        fi

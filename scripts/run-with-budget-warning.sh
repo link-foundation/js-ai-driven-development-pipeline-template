@@ -38,6 +38,11 @@ budget_seconds="$1"
 label="$2"
 shift 2
 
+# Keep all lockfile attempts inside one deadline and process group.
+if [[ "$1" == npm && "${2:-}" == ci ]]; then
+  set -- bash "$(dirname "$0")/retry-install.sh" "$@"
+fi
+
 case "$budget_seconds" in
   '' | *[!0-9]*)
     echo "Budget must be a whole number of seconds, got '${budget_seconds}'." >&2

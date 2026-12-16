@@ -61,7 +61,7 @@ describe('security workflow', () => {
     expect(codeql).toContain('    timeout-minutes: 30');
     expect(codeql).toContain('trap-caching: false');
     expect(codeql).toContain(
-      '        language: [javascript-typescript, actions]'
+      '        language: ${{ fromJSON(needs.scope.outputs.languages) }}'
     );
     expect(codeql).toContain('      actions: read');
     expect(codeql).toContain('      security-events: write');

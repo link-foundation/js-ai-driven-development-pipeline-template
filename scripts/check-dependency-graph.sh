@@ -67,7 +67,7 @@ enabled=false
 } >> "${GITHUB_OUTPUT:-/dev/null}"
 [ "$state" = enabled ] && { echo "The dependency graph is enabled."; exit 0; }
 
-echo "GitHub answered: ${response:0:300}"
+
 if [ "$state" = disabled ]; then
   message="The dependency graph of $REPO is disabled, so dependency review cannot run. \
 A repository administrator has to enable \"Dependency graph\" at $SETTINGS."
@@ -77,7 +77,7 @@ the GitHub API could not confirm access. Check \"Dependency graph\" at $SETTINGS
 and verify that the workflow token has repository contents access. \
 Set DEPENDENCY_GRAPH_DEBUG=1 to print every answer."
 fi
-if [ "$MODE" = "--require" ]; then
+if [ "$state" != disabled ] || [ "$MODE" = "--require" ]; then
   echo "::error::$message"
   exit 1
 fi

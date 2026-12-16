@@ -205,6 +205,26 @@ function checkReport(file, evidence) {
   });
 }
 
+function checkInterpreter(directory, failures) {
+  const logs = join(directory, 'interpreter');
+  try {
+    const evidenceFiles = readdirSync(logs).filter((name) =>
+      name.endsWith('.log')
+    );
+    if (!evidenceFiles.length) {
+      failures.push('Missing CodeQL interpreter logs');
+    }
+    for (const name of evidenceFiles) {
+      const content = readFileSync(join(logs, name), 'utf8');
+      if (!content.trim() || /\b(?:ERROR|FATAL)\b/.test(content)) {
+        failures.push(`Empty or failed CodeQL interpreter log: ${name}`);
+      }
+    }
+  } catch (error) {
+    failures.push(error.message);
+  }
+}
+
 export function checkCodeqlResults(
   directory,
   log = console.error,
@@ -221,6 +241,7 @@ export function checkCodeqlResults(
     throw new Error(`Missing CodeQL SARIF reports: ${directory}`);
   }
   const failures = [];
+  checkInterpreter(directory, failures);
   for (const file of files) {
     try {
       failures.push(...checkReport(file, evidence));

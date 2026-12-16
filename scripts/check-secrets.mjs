@@ -172,6 +172,34 @@ function runScanner(args, input) {
   }
 }
 
+export function archiveScanner(scan, limit = 1024 * 1024) {
+  let chunks = [];
+  let size = 0;
+  function flush() {
+    if (size) {
+      scan(Buffer.concat(chunks));
+    }
+    chunks = [];
+    size = 0;
+  }
+  function add(name, content) {
+    const header = Buffer.from(`\n${name}\n`);
+    if (size + header.length + content.length > limit) {
+      flush();
+    }
+    // A large member stays intact, bounded by the decompression budget.
+    chunks.push(
+      header,
+      content.length > limit ? content : Buffer.from(content)
+    );
+    size += header.length + content.length;
+    if (size >= limit) {
+      flush();
+    }
+  }
+  return { add, flush };
+}
+
 export function checkSecrets() {
   const files = execFileSync('git', ['ls-files', '-z'], {
     encoding: 'utf8',
@@ -191,6 +219,9 @@ export function checkSecrets() {
       ...plain.slice(offset, offset + 100).map((file) => `./${file}`),
     ]);
   }
+  const batch = archiveScanner((input) =>
+    runScanner(['--stdinFileName', 'archive.txt'], input)
+  );
   for (const file of regular.filter(isCompressed)) {
     if (process.env.CI_SCRIPTS_DEBUG === '1') {
       console.error(`Scanning compressed evidence ${JSON.stringify(file)}`);
@@ -198,10 +229,9 @@ export function checkSecrets() {
     if (lstatSync(file).size > MAX_DECOMPRESSED_BYTES) {
       throw new Error('Compressed file exceeds scan size limit');
     }
-    scanCompressed(file, readFileSync(file), (name, input) =>
-      runScanner(['--stdinFileName', name], input)
-    );
+    scanCompressed(file, readFileSync(file), batch.add);
   }
+  batch.flush();
   console.log(`Secrets scan: ${regular.length} tracked regular files checked`);
 }
 

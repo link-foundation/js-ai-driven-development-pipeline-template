@@ -109,6 +109,10 @@ function createFixture({ jsRoot = '.' } = {}) {
     `#!/usr/bin/env node
 const fs = require('node:fs');
 
+if(process.argv[3]?.includes('/releases/tags/')){
+ console.log(JSON.stringify({id:123,tag_name:'v1.2.3',draft:false,prerelease:false}));
+ process.exit(0);
+}
 const input = fs.readFileSync(0, 'utf8');
 
 if (process.env.FAKE_GH_PAYLOAD_FILE) {
@@ -375,22 +379,6 @@ describe('create-github-release.mjs', () => {
     expect(thrownError.message).toContain('synthetic server error');
   });
 
-  it('treats already_exists as an idempotent gh api result', () => {
-    const { spawn } = createSpawnRecorder({
-      status: 1,
-      stderr: 'already_exists',
-      stdout: '',
-    });
-
-    expect(
-      createRelease({
-        payload: '{}',
-        repository: 'owner/repo',
-        spawn,
-      })
-    ).toEqual({ alreadyExists: true });
-  });
-
   itUnless(sandboxed, windowsNodeCmd)(
     'passes release payload to gh api and reports success only on exit code 0',
     () => {
@@ -484,4 +472,54 @@ describe('create-github-release.mjs', () => {
       }
     }
   );
+});
+
+it('treats already_exists as an idempotent gh api result', () => {
+  const spawn = (_, args) =>
+    args[1].endsWith('/tags/v1.2.3')
+      ? {
+          status: 0,
+          stdout: JSON.stringify({
+            id: 123,
+            tag_name: 'v1.2.3',
+            draft: false,
+            prerelease: false,
+          }),
+        }
+      : { status: 1, stderr: 'already_exists' };
+  expect(
+    createRelease({
+      payload: '{"tag_name":"v1.2.3"}',
+      repository: 'owner/repo',
+      spawn,
+    })
+  ).toEqual({ alreadyExists: true });
+});
+
+it('refuses staged collisions with publication guidance', () => {
+  for (const draft of [true, false]) {
+    const spawn = (_, args) =>
+      args[1].endsWith('/tags/v1.2.3')
+        ? {
+            status: 0,
+            stdout: JSON.stringify({
+              id: 123,
+              tag_name: 'v1.2.3',
+              draft,
+              prerelease: !draft,
+            }),
+          }
+        : { status: 1, stderr: 'already_exists' };
+    let message;
+    try {
+      createRelease({
+        payload: '{"tag_name":"v1.2.3"}',
+        repository: 'owner/repo',
+        spawn,
+      });
+    } catch (error) {
+      message = error.message;
+    }
+    expect(message).toContain('Verify and publish v1.2.3');
+  }
 });

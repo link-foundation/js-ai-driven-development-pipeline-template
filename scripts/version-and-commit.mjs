@@ -233,6 +233,7 @@ async function main() {
         await $`node scripts/instant-version-bump.mjs --bump-type ${bumpType} --js-root ${jsRoot}`;
       }
     } else {
+      await $`node scripts/merge-changesets.mjs --js-root ${jsRoot}`;
       console.log('Running changeset version...');
       // Run changeset version to bump versions and update CHANGELOG
       // IMPORTANT: cd is a virtual command that calls process.chdir(), so we restore after

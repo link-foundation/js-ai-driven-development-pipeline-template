@@ -34,7 +34,7 @@ function createPrettierBins(dependencies) {
   );
   writeFileSync(
     join(bin, 'prettier.cmd'),
-    '@echo off\r\nnode "%~dp0..\\prettier\\bin\\prettier.cjs" %*\r\n'
+    '@echo off\r\nnode "%FIXTURE_PRETTIER%" %*\r\n'
   );
 }
 
@@ -150,6 +150,11 @@ describe('Changesets release formatter', () => {
                 cwd,
                 env: {
                   ...env,
+                  // cmd.exe may resolve %~dp0 against the temporary working directory.
+                  FIXTURE_PRETTIER: join(
+                    dependencies,
+                    'prettier/bin/prettier.cjs'
+                  ),
                   DEBUG_CHANGESET_FIXTURE: '1',
                   // Release formatting must use installed dependencies, never fetch.
                   npm_config_offline: 'true',

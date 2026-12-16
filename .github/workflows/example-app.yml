@@ -168,6 +168,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          package-manager-cache: false
 
       # The REST protocol of actions/deploy-pages@v5, which sends one
       # creation request and fails the job on a single transient HTTP 500.
@@ -526,6 +527,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          package-manager-cache: false
 
       - name: Fail the run when a required job was cancelled or failed
         env:

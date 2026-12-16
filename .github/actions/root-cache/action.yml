@@ -1,0 +1,25 @@
+name: Restore root npm cache
+description: Share downloads across runtimes using the root lockfile
+outputs:
+  path:
+    description: npm download directory
+    value: ${{ steps.path.outputs.cache }}
+  key:
+    description: Exact platform and lock key
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  hit:
+    description: Exact match
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: path
+      shell: bash
+      run: |
+        cache=$(npm config get cache)
+        echo "cache=$cache" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.path.outputs.cache }}
+        key: root-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}

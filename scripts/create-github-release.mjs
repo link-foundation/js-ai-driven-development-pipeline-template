@@ -10,6 +10,7 @@
  *   js-root: JavaScript package root directory (auto-detected if not specified)
  */
 
+import { publicRelease } from './github-release-state.mjs';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -235,7 +236,25 @@ export function createRelease({ payload, repository, spawn = spawnSync }) {
   const output = formatGhOutput(result);
 
   if (/already_exists/i.test(output)) {
-    return { alreadyExists: true };
+    const tag = JSON.parse(payload).tag_name;
+    const existing = spawn(
+      'gh',
+      ['api', `repos/${repository}/releases/tags/${encodeURIComponent(tag)}`],
+      { encoding: 'utf8' }
+    );
+    try {
+      if (
+        existing.status === 0 &&
+        publicRelease(JSON.parse(existing.stdout), tag)
+      ) {
+        return { alreadyExists: true };
+      }
+    } catch {
+      // Unverifiable collisions need the same manual check as staged pages.
+    }
+    throw new Error(
+      `Verify and publish ${tag} on GitHub, clear draft and prerelease flags for stable versions, then rerun the release.`
+    );
   }
 
   const details = output ? `:\n${output}` : '';

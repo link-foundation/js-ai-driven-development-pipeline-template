@@ -57,7 +57,7 @@ case "$url" in
     esac
     ;;
   *auth.docker.io/token*)
-    printf '%s\n200' "$(cat "$FIX/token.json")"
+    printf '%s\n%s' "$(cat "$FIX/token.json")" "${TOKEN_STATUS:-200}"
     exit 0
     ;;
   *-/whoami*)
