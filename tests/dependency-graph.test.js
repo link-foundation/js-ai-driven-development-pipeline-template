@@ -74,7 +74,7 @@ describe('dependency graph prerequisite', () => {
       'Resource not accessible by integration',
     ]) {
       const pr = probe(`gh: ${reason} (HTTP 403)`);
-      expect(pr.status).toBe(0);
+      expect(pr.status).toBe(1);
       expect(pr.calls).toBe(1);
       expect(pr.output).toContain('state=unavailable');
     }
@@ -86,12 +86,14 @@ describe('dependency graph prerequisite', () => {
         'gh: API rate limit exceeded (HTTP 403)',
         'gh: secondary rate limit (HTTP 403)',
         'gh: Service unavailable (HTTP 503)',
+        'connection reset',
         'network unavailable',
         'gh: Too many requests (HTTP 429)',
         'gh: unexpected end of JSON input',
       ]) {
         const result = probe(answer);
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(1);
+        expect(result.stdout).not.toContain(answer);
         expect(result.calls).toBe(2);
         expect(result.output).toContain('state=unavailable');
         expect(result.stdout).not.toContain('is disabled');

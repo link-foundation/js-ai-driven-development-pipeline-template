@@ -3,7 +3,33 @@ name: Security
 on:
   push:
     branches: [main]
+    paths: &inputs
+      - '**.js'
+      - '**.jsx'
+      - '**.mjs'
+      - '**.cjs'
+      - '**.ts'
+      - '**.tsx'
+      - '**.mts'
+      - '**.cts'
+      - '**.html'
+      - '**.htm'
+      - '**.vue'
+      - '**.svelte'
+      - '**.es6'
+      - '**.es'
+      - '**.json'
+      - '**/.npmrc'
+      - '**.lock'
+      - '**/bun.lockb'
+      - '**/pnpm-lock.yaml'
+      - '**/action.yml'
+      - '**/action.yaml'
+      - '.github/workflows/**'
+      - '.github/codeql/**'
+      - 'scripts/check-dependency-graph.sh'
   pull_request:
+    paths: *inputs
     types: [opened, synchronize, reopened]
   schedule:
     - cron: '0 6 * * 1'
@@ -21,8 +47,34 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 jobs:
+  scope:
+    name: Select security scans
+    concurrency:
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-scope
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      languages: ${{ steps.scope.outputs.languages }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/security-scope.mjs
+
   codeql:
-    name: CodeQL (${{ matrix.language }})
+    needs: scope
+    if: needs.scope.outputs.languages != '[]'
+    name: CodeQL
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -37,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, actions]
+        language: ${{ fromJSON(needs.scope.outputs.languages) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,14 +106,23 @@ jobs:
       - name: Autobuild
         uses: github/codeql-action/autobuild@v4
 
+      - name: Prepare interpreter logs
+        run: mkdir "$RUNNER_TEMP/interpreter"
+
       - name: Analyze
+        env:
+          CODEQL_ACTION_EXTRA_OPTIONS: >-
+            {"database":{"interpret-results":["--logdir=${{ runner.temp }}/interpreter"]}}
         uses: github/codeql-action/analyze@v4
         with:
           output: codeql-results
 
       - name: Require clean CodeQL results
         if: ${{ !cancelled() }}
-        run: node scripts/check-codeql-results.mjs codeql-results
+        run: |
+          mkdir -p codeql-results
+          cp -R "$RUNNER_TEMP/interpreter" codeql-results/
+          node scripts/check-codeql-results.mjs codeql-results
 
       - name: Preserve CodeQL reports
         if: ${{ !cancelled() }}
@@ -72,6 +133,8 @@ jobs:
           if-no-files-found: error
 
   dependency-graph:
+    needs: scope
+    if: needs.scope.outputs.dependencies == 'true'
     name: Dependency Graph Prerequisite
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -126,7 +189,8 @@ jobs:
 
   npm-audit:
     # Default-branch pushes audit in the release DAG.
-    if: github.event_name != 'push'
+    needs: scope
+    if: github.event_name != 'push' && needs.scope.outputs.dependencies == 'true'
     concurrency:
       group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-npm-audit-workflow
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
@@ -149,6 +213,7 @@ jobs:
     if: >-
       !cancelled()
     needs:
+      - scope
       - codeql
       - dependency-review
       - dependency-graph
@@ -167,6 +232,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          package-manager-cache: false
 
       - name: Fail the run when a required job was cancelled or failed
         env:

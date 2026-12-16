@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'test-anywhere';
@@ -16,7 +22,7 @@ const report = (results = []) => ({
     },
   ],
 });
-function check(reports, accepted = []) {
+function check(reports, accepted = [], log = 'INFO: interpreted') {
   const root = mkdtempSync(join(tmpdir(), 'sarif-gate-'));
   try {
     for (const [index, data] of reports.entries()) {
@@ -24,6 +30,10 @@ function check(reports, accepted = []) {
         join(root, `${index}.sarif`),
         typeof data === 'string' ? data : JSON.stringify(data)
       );
+    }
+    mkdirSync(join(root, 'interpreter'));
+    if (log !== null) {
+      writeFileSync(join(root, 'interpreter', 'interpret.log'), log);
     }
     const acceptedFile = join(root, 'accepted.json');
     writeFileSync(acceptedFile, JSON.stringify(accepted));
@@ -288,3 +298,16 @@ describe('reviewed CodeQL findings', () => {
     }
   });
 });
+
+itUnless(sandboxed)(
+  'requires clean interpreter evidence alongside successful SARIF',
+  () => {
+    for (const log of [
+      null,
+      '',
+      'ERROR: While processing path-problem rule actions/cache-poisoning/poisonable-step, got end node that does not appear in graph: Run Step.',
+    ]) {
+      assert.equal(check([report()], [], log).status, 1);
+    }
+  }
+);
