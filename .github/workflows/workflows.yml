@@ -167,6 +167,9 @@ jobs:
       # nothing, and stays silent until someone reintroduces a mutable image.
       - name: Audit for pedantic-only high-severity findings
         env:
+          PIPX_HOME: ${{ runner.temp }}/zizmor-pipx
+          PIPX_SHARED_LIBS: ${{ runner.temp }}/zizmor-pipx/shared
+          PIPX_BIN_DIR: ${{ runner.temp }}/zizmor-pipx/bin
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/run-with-budget-warning.sh 360 "Pedantic zizmor audit" pipx run zizmor==1.30.1 --config .github/zizmor.yml \
@@ -188,6 +191,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          package-manager-cache: false
 
       - name: Install pinned artifact dependencies
         run: bash scripts/run-with-budget-warning.sh 100 "Artifact SDK fixture install" npm ci --prefix .github/actions/artifact-transport --ignore-scripts --no-audit --no-fund
@@ -280,6 +284,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24.x'
+          package-manager-cache: false
 
       - name: Fail the run when a required job was cancelled or failed
         env:

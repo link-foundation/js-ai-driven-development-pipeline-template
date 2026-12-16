@@ -33,6 +33,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          package-manager-cache: false
 
       # Every advisory is annotated and listed in the step summary; only
       # `high` and above fail pull requests, so a moderate advisory with no
