@@ -32,19 +32,21 @@ export async function githubReleaseExists(
       throw new Error(`GitHub answered HTTP ${response.status}`);
     }
     const release = await response.json();
-    validateRelease(release, tag);
-    return true;
+    return publicRelease(release, tag);
   } catch (error) {
     logger.warn(`GitHub release state unknown for ${tag}: ${error.message}`);
     return null;
   }
 }
-function validateRelease(release, tag) {
+export function publicRelease(release, tag) {
   if (
     !Number.isInteger(release.id) ||
     release.id <= 0 ||
-    release.tag_name !== tag
+    release.tag_name !== tag ||
+    typeof release.draft !== 'boolean' ||
+    typeof release.prerelease !== 'boolean'
   ) {
     throw new Error('Malformed GitHub release response');
   }
+  return !release.draft && (!release.prerelease || /\d+\.\d+\.\d+-/.test(tag));
 }

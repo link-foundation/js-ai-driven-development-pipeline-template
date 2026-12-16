@@ -645,3 +645,30 @@ describe('Docker Hub upload-session cancellation', () => {
     }
   );
 });
+
+itUnless(sandboxed)(
+  'distinguishes Docker token rejection from throttling',
+  async () => {
+    for (const mode of ['report', 'release']) {
+      for (const status of ['401', '429', '000']) {
+        const { code, stdout } = await runPreflight(
+          {
+            TOKEN_STATUS: status,
+            PREFLIGHT_MODE: mode,
+            ACTIONS_ID_TOKEN_REQUEST_URL: OIDC_URL,
+            DOCKERHUB_IMAGE: 'acme/widget',
+            DOCKERHUB_USERNAME: 'acme',
+            DOCKERHUB_TOKEN: 'stub',
+          },
+          makeFixtures()
+        );
+        expect(code).toBe(mode === 'release' ? 1 : 0);
+        expect(stdout).toContain(
+          status === '401'
+            ? 'rejected credentials for acme/widget (401). Check DOCKERHUB_USERNAME and DOCKERHUB_TOKEN'
+            : 'token endpoint unavailable'
+        );
+      }
+    }
+  }
+);

@@ -312,6 +312,15 @@ check_docker_hub() {
   local auth_body payload registry_token
   auth_body=$(http -u "$username:$token" \
     "$DOCKER_AUTH/token?service=registry.docker.io&scope=repository:${image}:pull,push")
+  case "${auth_body##*"$NEWLINE"}" in
+    401)
+      bad "Docker Hub rejected credentials for ${image} (401). Check DOCKERHUB_USERNAME and DOCKERHUB_TOKEN"
+      return 0 ;;
+    200) ;;
+    *)
+      unknown "Docker Hub token endpoint unavailable for ${image}"
+      return 0 ;;
+  esac
   payload="${auth_body%"${NEWLINE}"*}"
   registry_token=$(printf '%s' "$payload" | node_read 'let d="";process.stdin.on("data",(c)=>{d+=c});process.stdin.on("end",()=>{try{process.stdout.write(String(JSON.parse(d).token||""))}catch{process.stdout.write("")}})')
   if [ -z "$registry_token" ]; then
