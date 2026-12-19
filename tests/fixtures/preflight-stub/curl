@@ -49,6 +49,7 @@ case "$url" in
       *"-X POST"*)
         location='/v2/acme/widget/blobs/uploads/stub-session'
         [ -f "$FIX/location" ] && location=$(cat "$FIX/location")
+        printf 'HTTP/1.1 200 Connection established\r\nLocation: /v2/acme/widget/blobs/uploads/proxy\r\n\r\n'
         printf 'HTTP/2 %s\r\n' "$(cat "$FIX/post_status")"
         [ -n "$location" ] && printf 'location: %s\r\n' "$location"
         printf '\r\n'

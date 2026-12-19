@@ -41,6 +41,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v7
         with:

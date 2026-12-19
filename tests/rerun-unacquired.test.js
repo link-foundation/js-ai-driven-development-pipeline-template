@@ -29,7 +29,19 @@ const job = (name, conclusion, ran = true) => ({
   steps: ran ? [{ name: 'Set up job', conclusion }] : [],
 });
 
-const notAcquired = job('test (macos-15, node)', 'cancelled', false);
+const annotations = [
+  {
+    message:
+      'The job was not acquired by Runner of type hosted even after multiple attempts.',
+  },
+];
+const notAcquired = {
+  ...job('test (macos-15, node)', 'cancelled', false),
+  check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/42',
+  annotations,
+};
+const annotationRoute =
+  'GET /repos/owner/repo/check-runs/42/annotations?per_page=100&page=1';
 const gate = job('Pipeline Status', 'failure');
 const passed = job('lint', 'success');
 
@@ -62,6 +74,7 @@ function runRoutes({
       { workflow_runs: latest },
     'GET /repos/owner/repo/actions/runs/100/attempts/1/jobs?per_page=100&page=1':
       { total_count: jobs.length, jobs },
+    [annotationRoute]: annotations,
     'POST /repos/owner/repo/actions/runs/100/rerun-failed-jobs': {},
   };
 }
@@ -86,7 +99,7 @@ describe('unacquired job detection', () => {
     expect(isUnacquired({ ...notAcquired, conclusion: 'failure' })).toBe(true);
     expect(
       isUnacquired({ name: 'x', conclusion: 'cancelled', runner_name: null })
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('never matches a job that ran, or one that did not fail', () => {
@@ -147,6 +160,41 @@ describe('unacquired job detection', () => {
 });
 
 describe('rerun of runs that never got a runner', () => {
+  it('does not retry an ordinary cancellation even alongside a shortage', async () => {
+    const setup = {
+      ...notAcquired,
+      name: 'setup',
+      runner_name: null,
+      annotations: [],
+      check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/43',
+    };
+    expect(classifyJobs([setup, gate])).toEqual({
+      unacquired: [],
+      failed: ['setup'],
+    });
+    for (const jobs of [
+      [setup, gate],
+      [setup, notAcquired, gate],
+    ]) {
+      const routes = runRoutes({ jobs });
+      routes[annotationRoute.replace('/42/', '/43/')] = [
+        { message: 'The operation was canceled.' },
+      ];
+      const { result, calls } = await decide(routes);
+      expect(result.action).toBe('skip');
+      expect(calls).not.toContain(RERUN);
+    }
+  });
+
+  it('requires server evidence even when a candidate looks unacquired', async () => {
+    const routes = runRoutes({ jobs: [notAcquired, gate] });
+    routes[annotationRoute] = [];
+    const { calls, result } = await decide(routes);
+    expect(calls).toContain(annotationRoute);
+    expect(calls).not.toContain(RERUN);
+    expect(result.failed).toEqual([notAcquired.name]);
+  });
+
   it('reruns failed jobs when unacquired jobs explain the failure', async () => {
     const { result, calls, lines } = await decide(
       runRoutes({ jobs: [passed, notAcquired, gate] })
@@ -164,7 +212,7 @@ describe('rerun of runs that never got a runner', () => {
       runRoutes({ jobs: [notAcquired, job('lint', 'failure'), gate] })
     );
     expect(result.action).toBe('skip');
-    expect(result.reason).toMatch(/lint failed after running steps/);
+    expect(result.reason).toMatch(/lint failed or was cancelled/);
     expect(calls).not.toContain(RERUN);
   });
 
@@ -172,7 +220,9 @@ describe('rerun of runs that never got a runner', () => {
     const { result, calls, lines } = await decide(
       runRoutes({ jobs: [job('lint', 'failure'), gate] })
     );
-    expect(result.reason).toBe('every failed job ran on a runner');
+    expect(result.reason).toBe(
+      'no confirmed hosted runner acquisition failure'
+    );
     expect(calls).not.toContain(RERUN);
     expect(lines.some((line) => line.startsWith('::warning'))).toBe(false);
   });
@@ -280,7 +330,7 @@ describe('rerun-unacquired workflow', () => {
   it('escalates to actions: write only in the rerun job', () => {
     expect(workflow).toContain('\npermissions:\n  contents: read\n');
     expect(workflow).toContain(
-      '    permissions:\n      actions: write\n      contents: read\n'
+      '    permissions:\n      actions: write\n      contents: read\n      checks: read\n'
     );
     expect(workflow).toContain('persist-credentials: false');
     expect(workflow).not.toContain('workflow_run.head_sha');

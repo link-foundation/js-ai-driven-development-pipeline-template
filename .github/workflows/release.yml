@@ -977,16 +977,23 @@ jobs:
           VERSION: ${{ needs.docker-publish-config.outputs.version }}
         run: |
           for tag in latest "${VERSION}"; do
-            if ! manifest="$(docker buildx imagetools inspect "${IMAGE}:${tag}")"; then
+            if ! manifest="$(docker buildx imagetools inspect --raw "${IMAGE}:${tag}")"; then
               echo "Unable to read back published manifest ${IMAGE}:${tag}" >&2
               exit 1
             fi
-            for platform in linux/amd64 linux/arm64; do
-              if ! grep -Eq "Platform:[[:space:]]+${platform}" <<<"${manifest}"; then
-                echo "Published manifest ${IMAGE}:${tag} is missing ${platform}" >&2
-                exit 1
-              fi
-            done
+            if ! jq -se '
+              length == 1 and (.[0] |
+                .schemaVersion == 2 and (.manifests | type == "array") and
+                ([.manifests[]
+                  | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+                  | select(.digest | type == "string" and test("\\S"))
+                  | select(.platform.os == "linux")
+                  | .platform.architecture]
+                | index("amd64") != null and index("arm64") != null))
+            ' <<<"$manifest" >/dev/null; then
+              echo "Published manifest ${IMAGE}:${tag} must include linux/amd64 and linux/arm64" >&2
+              exit 1
+            fi
           done
 
   # Manual Changeset PR - creates a pull request with the changeset for review
@@ -1051,7 +1058,7 @@ jobs:
           echo "Formatted changeset files"
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # The built-in token suppresses pull_request workflows; use the same
           # dedicated automation actor as the release fallback (issue #192).
@@ -1111,6 +1118,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v7
         with:

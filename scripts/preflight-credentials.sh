@@ -236,8 +236,8 @@ safe_upload_url() {
     try {
       if (!location || /[\s\x00-\x1f\x7f]/.test(location)) process.exit(1);
       const base = new URL(registry);
-      const url = new URL(location, base);
       const prefix = "/v2/" + image + "/blobs/uploads/";
+      const url = new URL(location, new URL(prefix, base));
       const rest = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : "";
       if (
         url.origin !== base.origin ||
@@ -336,8 +336,19 @@ check_docker_hub() {
     unknown 'Docker Hub registry unreachable during the write probe'
     return 0
   fi
-  status=$(printf '%s\n' "$headers" | awk 'NR==1{gsub(/\r/,"");print $2}')
-  location=$(printf '%s\n' "$headers" | awk 'tolower($1)=="location:"{gsub(/\r/,"");print $2; exit}')
+  # Proxies and informational responses can precede the registry headers.
+  status=''
+  location=''
+  local line
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    if [[ "$line" =~ ^HTTP/[0-9.]+[[:space:]]+([0-9]{3}) ]]; then
+      status=${BASH_REMATCH[1]}
+      location=''
+    elif [[ "$line" =~ ^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*(.*)$ ]]; then
+      location=${BASH_REMATCH[1]}
+    fi
+  done <<< "$headers"
 
   case "$status" in
     202)

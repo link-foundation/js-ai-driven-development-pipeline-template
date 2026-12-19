@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { parse } from 'yaml';
+import { itUnless, noPosixShell, sandboxed } from './helpers/skip.js';
 import { describe, it, expect } from 'test-anywhere';
 import { readFileSync } from 'node:fs';
 
@@ -100,13 +103,10 @@ describe('optional Docker Hub publishing workflow', () => {
       '- name: Verify published multi-architecture manifests',
     ]);
     expect(manifestJob).toContain(
-      'docker buildx imagetools inspect "${IMAGE}:${tag}"'
+      'docker buildx imagetools inspect --raw "${IMAGE}:${tag}"'
     );
     expect(manifestJob).toContain(
-      'grep -Eq "Platform:[[:space:]]+${platform}"'
-    );
-    expect(manifestJob).toContain(
-      'Published manifest ${IMAGE}:${tag} is missing ${platform}'
+      'Published manifest ${IMAGE}:${tag} must include linux/amd64 and linux/arm64'
     );
     expect(manifestJob).toContain('for tag in latest "${VERSION}"');
     expect(dockerHubAction).toContain(
@@ -205,3 +205,65 @@ describe('Docker publish configuration', () => {
     });
   });
 });
+
+itUnless(sandboxed, noPosixShell)(
+  'verifies direct Linux descriptors on both published tags',
+  () => {
+    const step = parse(releaseWorkflow).jobs['docker-publish'].steps.find(
+      ({ name }) => name === 'Verify published multi-architecture manifests'
+    );
+    // Published index for mcr.microsoft.com/playwright:v1.59.1-noble.
+    const valid = readFileSync('tests/fixtures/playwright-index.json', 'utf8');
+    const [amd, arm] = JSON.parse(valid).manifests;
+    const index = (...manifests) =>
+      JSON.stringify({ schemaVersion: 2, manifests });
+    const accepted = [
+      valid,
+      index(amd, { ...arm, platform: { ...arm.platform, variant: 'v8' } }),
+    ];
+    for (const input of [
+      ...accepted,
+      index(amd),
+      index({
+        ...amd,
+        annotations: { 'com.example.sourcePlatform': 'linux/arm64' },
+      }),
+      index(amd, { platform: arm.platform }),
+      index(amd, {
+        ...arm,
+        annotations: { 'vnd.docker.reference.type': 'attestation-manifest' },
+      }),
+      index(amd, { ...arm, platform: { ...arm.platform, os: 'windows' } }),
+      'invalid',
+      'unreadable',
+    ]) {
+      const result = spawnSync(
+        'bash',
+        [
+          '-ec',
+          `
+docker() {
+  echo "$*" >&2
+  if [[ "$5" == example/image:latest ]]; then echo "$VALID"
+  elif [[ "$INPUT" == unreadable ]]; then echo "$VALID"; return 1
+  else echo "$INPUT"; fi
+}
+${step.run}`,
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            VALID: valid,
+            INPUT: input,
+            IMAGE: 'example/image',
+            VERSION: 'test',
+          },
+        }
+      );
+      expect(result.stderr).toContain('inspect --raw example/image:latest');
+      expect(result.stderr).toContain('inspect --raw example/image:test');
+      expect(result.status).toBe(accepted.includes(input) ? 0 : 1);
+    }
+  }
+);

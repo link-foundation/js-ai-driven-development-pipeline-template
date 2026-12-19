@@ -205,11 +205,12 @@ See [BEST-PRACTICES.md](docs/BEST-PRACTICES.md) for detailed explanations of eac
 GitHub sometimes cannot hand out a hosted runner, most often macOS arm64. It
 then gives up with "The job was not acquired by Runner of type hosted even
 after multiple attempts", and the job ends cancelled or failed with no runner
-and no steps. No code ran, so the template treats it as infrastructure:
+and no steps. The template requires that message in the job's check-run
+annotations before treating it as a runner shortage:
 
 - Every `Pipeline Status` gate stays red, because nothing was tested, and adds
   a `Hosted runner not acquired` annotation naming those jobs. The gates get
-  `actions: read` to list the run's jobs.
+  `actions: read` to list jobs and `checks: read` to confirm the cause.
 - `.github/workflows/rerun-unacquired.yml` (`scripts/rerun-unacquired.mjs`)
   reruns the failed jobs of such a run, and with them the gates and the
   release, at most twice. It never reruns a run in which a job failed after

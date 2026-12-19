@@ -32,8 +32,7 @@ export const GATE_JOBS = ['Pipeline Status'];
 export const MAX_ATTEMPTS = 3;
 const FAILED = new Set(['failure', 'cancelled', 'timed_out']);
 
-/** A job GitHub gave up on before any runner picked it up. */
-export function isUnacquired(job) {
+function neverStarted(job) {
   return (
     (job?.conclusion === 'cancelled' || job?.conclusion === 'failure') &&
     !job.runner_name &&
@@ -41,10 +40,50 @@ export function isUnacquired(job) {
   );
 }
 
+// Cancellation alone is ambiguous. Only trust GitHub's check-run message.
+export function isUnacquired(job) {
+  return (
+    neverStarted(job) &&
+    Array.isArray(job.annotations) &&
+    job.annotations.some(
+      ({ message }) =>
+        typeof message === 'string' &&
+        /^The job was not acquired by Runner of type hosted even after multiple attempts\.?$/i.test(
+          message.trim()
+        )
+    )
+  );
+}
+
+async function confirmAcquisitionFailures(request, repository, jobs) {
+  const results = jobs.map((job) => ({ ...job }));
+  for (const job of results.filter(neverStarted)) {
+    const id = job.check_run_url?.match(/\/check-runs\/(\d+)$/)?.[1];
+    job.annotations = [];
+    if (!id) {
+      continue;
+    }
+    for (let page = 1; ; page++) {
+      job.annotations = await request(
+        'GET',
+        `/repos/${repository}/check-runs/${id}/annotations?per_page=100&page=${page}`
+      );
+      if (
+        !Array.isArray(job.annotations) ||
+        job.annotations.length < 100 ||
+        isUnacquired(job)
+      ) {
+        break;
+      }
+    }
+  }
+  return results;
+}
+
 /**
  * Split the failed jobs of one attempt.
  * @returns {{unacquired: string[], failed: string[]}} `failed` are the jobs
- *   that ran and failed, other than status gates.
+ *   that block rerunning, including unrelated cancellations.
  */
 export function classifyJobs(jobs, { gateJobs = GATE_JOBS } = {}) {
   const unacquired = [];
@@ -52,7 +91,10 @@ export function classifyJobs(jobs, { gateJobs = GATE_JOBS } = {}) {
   for (const job of jobs) {
     if (isUnacquired(job)) {
       unacquired.push(job.name);
-    } else if (FAILED.has(job.conclusion) && !gateJobs.includes(job.name)) {
+    } else if (
+      FAILED.has(job.conclusion) &&
+      (neverStarted(job) || !gateJobs.includes(job.name))
+    ) {
       failed.push(job.name);
     }
   }
@@ -130,11 +172,12 @@ export async function rerunUnacquired({
       runId: run.id,
       attempt: run.run_attempt,
     });
-    ({ unacquired, failed } = classifyJobs(jobs, { gateJobs }));
+    const checked = await confirmAcquisitionFailures(request, repository, jobs);
+    ({ unacquired, failed } = classifyJobs(checked, { gateJobs }));
     if (unacquired.length === 0) {
-      reason = 'every failed job ran on a runner';
+      reason = 'no confirmed hosted runner acquisition failure';
     } else if (failed.length > 0) {
-      reason = `${failed.join(', ')} failed after running steps; fix them and push`;
+      reason = `${failed.join(', ')} failed or was cancelled for another reason`;
     }
   }
   if (unacquired.length > 0) {
@@ -167,6 +210,13 @@ export async function reportUnacquired(env, request) {
           attempt: env.GITHUB_RUN_ATTEMPT || '1',
         }),
       };
+  if (!env.JOBS_JSON) {
+    body.jobs = await confirmAcquisitionFailures(
+      request,
+      env.GITHUB_REPOSITORY,
+      body.jobs
+    );
+  }
   return body.jobs.filter(isUnacquired).map((job) => job.name);
 }
 

@@ -224,3 +224,27 @@ describe('JavaScript syntax gate', () => {
     }
   );
 });
+
+it('keeps direct and nested semver and Vite locks above advisory floors', () => {
+  for (const root of roots) {
+    const { packages } = JSON.parse(readText(`${root}/package-lock.json`));
+    for (const [path, { version }] of Object.entries(packages)) {
+      if (!/node_modules\/(semver|vite)$/.test(path)) {
+        continue;
+      }
+      const [major, minor, patch] = version.split('.').map(Number);
+      const floors = path.endsWith('/vite')
+        ? { 6: [4, 6], 7: [3, 8], 8: [3, 7] }
+        : { 5: [7, 3], 6: [3, 2], 7: [8, 6] };
+      assert.ok(
+        floors[major],
+        `Review advisory coverage for ${path}@${version}`
+      );
+      const [minMinor, minPatch] = floors[major];
+      assert.ok(
+        minor > minMinor || (minor === minMinor && patch >= minPatch),
+        `${root}/${path}@${version}`
+      );
+    }
+  }
+});
