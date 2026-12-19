@@ -70,6 +70,9 @@
     }
   },
   "overrides": {
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    },
     "cross-spawn": "^7.1.0",
     "tar@^7": "^8.1.0",
     "global-agent": "^4.1.3",

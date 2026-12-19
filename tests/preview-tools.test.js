@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'test-anywhere';
 import { spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -95,7 +97,8 @@ describe('preview container environment', () => {
       const shim = join(directory, 'download.sh');
       writeFileSync(
         shim,
-        `curl() { printf 'invalid archive' > "\${@: -1}"; }\ntar() { echo 'unexpected extraction'; }\nexport -f curl tar\n${installer}`
+        `uname() { case "$1" in -s) echo Linux;; -m) echo x86_64;; *) return 1;; esac; }
+curl() { printf 'invalid archive' > "\${@: -1}"; }\ntar() { echo 'unexpected extraction'; }\nexport -f uname curl tar\n${installer}`
       );
       const pathFile = join(directory, 'paths');
       writeFileSync(pathFile, '');
@@ -134,3 +137,56 @@ describe('preview helper-only changes', () => {
     });
   }
 });
+
+itUnless(sandboxed, noPosixShell)(
+  'uses the budgeted preview install or propagates a standalone ci failure',
+  () => {
+    const directory = mkdtempSync(join(tmpdir(), 'preview-install-'));
+    try {
+      const step = workflow.jobs['preview-regen'].steps.find(
+        ({ id }) => id === 'regenerate'
+      );
+      expect(step.env.PREVIEW_APP_INSTALLED).toBe('1');
+      const script = join(directory, 'scripts', 'update-preview-images.mjs');
+      mkdirSync(join(directory, 'scripts'));
+      mkdirSync(join(directory, 'examples', 'universal-app'), {
+        recursive: true,
+      });
+      copyFileSync('scripts/update-preview-images.mjs', script);
+      for (const [name, symbol] of [
+        ['browser-commander', 'makeBrowserCommander'],
+        ['playwright', 'chromium'],
+      ]) {
+        const dest = join(directory, 'node_modules', name);
+        mkdirSync(dest, { recursive: true });
+        writeFileSync(join(dest, 'index.js'), `exports.${symbol} = {};`);
+      }
+      writeFileSync(
+        join(directory, 'npm'),
+        '#!/bin/sh\necho "$*" >> "$CALLS"\nexit 9\n',
+        { mode: 0o755 }
+      );
+      const calls = join(directory, 'calls');
+      for (const [installed, expected] of [
+        ['', 'ci'],
+        [step.env.PREVIEW_APP_INSTALLED, 'run build'],
+      ]) {
+        writeFileSync(calls, '');
+        const result = spawnSync('node', [script], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${directory}:${process.env.PATH}`,
+            CALLS: calls,
+            PREVIEW_APP_INSTALLED: installed,
+          },
+        });
+        expect(result.status).toBe(1);
+        expect(readFileSync(calls, 'utf8').trim()).toBe(expected);
+        expect(result.stderr).toContain('exited with code 9');
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+);

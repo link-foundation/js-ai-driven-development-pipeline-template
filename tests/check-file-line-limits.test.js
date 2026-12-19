@@ -323,3 +323,49 @@ awk 'END { printf "    %d\\n", NR }'
     }
   );
 });
+
+itUnless(sandboxed, noPosixShell)(
+  'counts the last record with or without a newline',
+  () => {
+    const root = createFixture({ 'edge.mjs': 1500 });
+    try {
+      for (const count of [1500, 1501]) {
+        for (const content of [lines(count), lines(count).trimEnd()]) {
+          writeFileSync(path.join(root, 'edge.mjs'), content);
+          const result = runLineLimitCheck(root);
+          expect(result.status).toBe(count === 1500 ? 0 : 1);
+          expect(result.stdout).toContain(`edge.mjs: ${count} lines`);
+        }
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+);
+
+itUnless(sandboxed, noPosixShell)(
+  'rejects a partial Git inventory before counting',
+  () => {
+    const root = createFixture({ 'edge.mjs': 1 });
+    try {
+      writeFileSync(
+        path.join(root, 'git'),
+        `#!/bin/sh
+case "$1" in
+  rev-parse) pwd ;;
+  ls-files) printf 'edge.mjs\\0'; exit 1 ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+      const result = runLineLimitCheck(root, {
+        ...process.env,
+        PATH: `${root}:${process.env.PATH}`,
+      });
+      expect(result.status).toBe(2);
+      expect(result.stdout).not.toContain('edge.mjs');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+);

@@ -553,11 +553,17 @@ describe('Docker Hub upload-session cancellation', () => {
   itUnless(sandboxed)(
     'reports a confirmed cancellation only when the registry accepts it',
     async () => {
-      const fixtures = makeFixtures({ deleteStatus: 204, location: SESSION });
+      const fixtures = makeFixtures({
+        deleteStatus: 204,
+        location: SESSION.split('/').at(-1),
+      });
       const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
 
       expect(code).toBe(0);
       expect(stdout).toContain('CLEANUP: upload session cancelled (204)');
+      expect(deleteRequests(fixtures)).toEqual([
+        `DELETE https://registry-1.docker.io${SESSION}`,
+      ]);
       expectNoSecrets(stdout);
     }
   );

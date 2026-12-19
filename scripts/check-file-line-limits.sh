@@ -53,7 +53,7 @@ check_file() {
       ;;
   esac
   local line_count
-  line_count=$(wc -l < "$file" | tr -d '[:space:]')
+  line_count=$(awk 'END { print NR }' < "$file")
   echo "$file: $line_count lines"
   if [ "$line_count" -gt "$LIMIT" ]; then
     echo "ERROR: $file has $line_count lines (limit: ${LIMIT})"
@@ -81,6 +81,13 @@ cd "$REPO_ROOT"
 
 echo "Checking that JavaScript, Markdown, and workflow files are under ${LIMIT} lines..."
 
+inventory=$(mktemp) || exit 2
+trap 'rm -f "$inventory"' EXIT
+if ! git ls-files -z > "$inventory"; then
+  echo "::error title=check-file-line-limits::failed to list tracked files" >&2
+  exit 2
+fi
+
 while IFS= read -r -d '' file; do
   case "$file" in
     *.js|*.mjs|*.cjs|*.md|*.yml|*.yaml) ;;
@@ -89,7 +96,7 @@ while IFS= read -r -d '' file; do
   is_exempt "$file" && continue
   check_file "$file"
   CHECKED=$((CHECKED + 1))
-done < <(git ls-files -z)
+done < "$inventory"
 
 echo ""
 # A gate that examined nothing has verified nothing: reporting success on

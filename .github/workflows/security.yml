@@ -223,6 +223,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v7
         with:
