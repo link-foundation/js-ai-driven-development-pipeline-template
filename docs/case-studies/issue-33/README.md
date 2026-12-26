@@ -16,7 +16,7 @@ The `setup-npm.mjs` script fails to upgrade npm on GitHub Actions runners when t
 4. **2026-03-31** — npm CLI issue filed: [npm/cli#9151](https://github.com/npm/cli/issues/9151).
 5. **2026-04-01** — Heroku buildpack affected: [heroku/heroku-buildpack-nodejs#1590](https://github.com/heroku/heroku-buildpack-nodejs/issues/1590).
 6. **2026-04-14 09:22** — CI run [24391258731](https://github.com/link-assistant/web-capture/actions/runs/24391258731) on `link-assistant/web-capture` fails: all npm upgrade strategies fail with MODULE_NOT_FOUND.
-7. **2026-04-14 10:57** — CI run [24395209194](https://github.com/link-foundation/js-ai-driven-development-pipeline-template/actions/runs/24395209194) on this template repo: Release job fails (unrelated E404 on `my-package` publish, but setup-npm.mjs succeeded because Node 20.x was used).
+7. **2026-04-14 10:57** — CI run [24395209194](./ci-logs/release-24395209194.txt) on this template repo: Release job fails (unrelated E404 on `my-package` publish, but setup-npm.mjs succeeded because Node 20.x was used).
 8. **2026-04-14 11:40** — Issue #33 filed requesting upgrade to Node.js 24.x and case study analysis.
 
 ## Root Cause Analysis
@@ -104,7 +104,7 @@ From [npm/cli#9151](https://github.com/npm/cli/issues/9151):
 
 ## Data Files
 
-- `ci-logs/release-24395209194.log` — CI log from this repo's failed Release job (2026-04-14)
+- [24395209194](./ci-logs/release-24395209194.txt) — CI log from this repo's failed Release job (2026-04-14)
 - `ci-logs/upstream-runner-images-13883.json` — GitHub Actions runner-images issue data
 - `ci-logs/upstream-nodejs-62430.json` — Node.js issue data
 - `ci-logs/upstream-npm-cli-9151.json` — npm CLI issue data
