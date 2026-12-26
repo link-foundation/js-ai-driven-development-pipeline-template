@@ -24,6 +24,39 @@ import {
   extractArchive,
 } from '../.github/actions/artifact-transport/extract.mjs';
 
+import { collectArtifactFiles } from './artifact-files.mjs';
+import { artifactSearch } from '../.github/actions/artifact-transport/search.mjs';
+
+// Exercise directory expansion with missing matrix outputs and symlinks.
+{
+  const cwd = await mkdtemp(join(tmpdir(), 'matrix-'));
+  try {
+    const nested = join(cwd, 'linux', 'nested');
+    await mkdir(nested, { recursive: true });
+    const file = join(nested, 'out');
+    await writeFile(file, 'data');
+    await writeFile(join(nested, '.hidden'), 'private');
+    const expected = [file];
+    if (process.platform !== 'win32') {
+      const link = join(nested, 'alias');
+      await symlink(file, link);
+      await symlink(join(cwd, 'missing'), join(nested, 'broken'));
+      expected.push(link);
+    }
+    const input = `${join(cwd, 'linux')}\n${join(cwd, 'windows', '*.zip')}`;
+    const evidence = await collectArtifactFiles(artifactSearch(input), input);
+    assert.equal(evidence.root, cwd);
+    assert.deepEqual(evidence.files.sort(), expected.sort());
+    const missing = join(cwd, '*.missing');
+    await assert.rejects(
+      collectArtifactFiles(artifactSearch(missing), missing),
+      /missing or empty/
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
 const require = createRequire(
   new URL('../.github/actions/artifact-transport/package.json', import.meta.url)
 );
