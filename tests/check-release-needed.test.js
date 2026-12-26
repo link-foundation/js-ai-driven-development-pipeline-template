@@ -47,7 +47,7 @@ async function probe({
       );
     } else {
       response.writeHead(npmStatus, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ version: '1.2.3' }));
+      response.end(JSON.stringify({ name: 'fixture', version: '1.2.3' }));
     }
   });
   try {

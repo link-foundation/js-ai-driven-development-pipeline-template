@@ -87,7 +87,7 @@ describe('issue 299 workflow regressions', () => {
   it('runs the pinned Secretlint CLI and checks tarball size on PRs', () => {
     const steps = workflow('release').jobs.lint.steps;
     const scan = steps.find((step) => step.name === 'Check for secrets');
-    assert.match(scan.run, /secretlint@14\.0\.0/);
+    assert.match(scan.run, /secretlint@15\.3\.0/);
     assert.doesNotMatch(scan.run, /secretlint-rule-preset-recommend@/);
     assert.match(scan.run, /node scripts\/check-secrets.mjs/);
     const gate = steps.find(
@@ -190,4 +190,32 @@ describe('npm tarball size and permanent failures', () => {
       buildPublishFailureGuidance('fixture', 'E401'),
       /AUTHENTICATION/
     ));
+});
+
+it('distinguishes scheduled npm tool drift, constraints and lookup failures', async () => {
+  const { toolPins, compareTools } =
+    await import('../scripts/check-tool-freshness.mjs');
+  const pins = Object.fromEntries(toolPins());
+  assert.equal(pins.prettier, '3.10.3');
+  assert.equal(pins.secretlint, '15.3.0');
+  const results = await compareTools(
+    [
+      ['a', '1'],
+      ['b', '1'],
+      ['playwright', '1.59.1'],
+    ],
+    (url) => {
+      if (url.includes('/b/')) {
+        throw new Error('offline');
+      }
+      return globalThis.Response.json({
+        name: url.split('/').at(-2),
+        version: '2',
+      });
+    }
+  );
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ['drift', 'lookup failed', 'constrained']
+  );
 });

@@ -216,7 +216,11 @@ itUnless(sandboxed, noPosixShell)(
     const valid = readFileSync('tests/fixtures/playwright-index.json', 'utf8');
     const [amd, arm] = JSON.parse(valid).manifests;
     const index = (...manifests) =>
-      JSON.stringify({ schemaVersion: 2, manifests });
+      JSON.stringify({
+        schemaVersion: 2,
+        mediaType: 'application/vnd.oci.image.index.v1+json',
+        manifests,
+      });
     const accepted = [
       valid,
       index(amd, { ...arm, platform: { ...arm.platform, variant: 'v8' } }),
@@ -224,6 +228,10 @@ itUnless(sandboxed, noPosixShell)(
     for (const input of [
       ...accepted,
       index(amd),
+      index(amd, { ...arm, artifactType: 'application/example' }),
+      index(amd, { ...arm, digest: amd.digest }),
+      index(amd, { ...arm, mediaType: 'application/unknown' }),
+      valid + valid,
       index({
         ...amd,
         annotations: { 'com.example.sourcePlatform': 'linux/arm64' },

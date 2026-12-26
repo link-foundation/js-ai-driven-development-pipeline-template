@@ -5,13 +5,13 @@
     "npm:@eslint/js@^10.0.1": "10.0.1_eslint@10.13.0",
     "npm:command-stream@2.4.0": "2.4.0",
     "npm:eslint-config-prettier@^10.1.8": "10.1.8_eslint@10.13.0",
-    "npm:eslint-plugin-prettier@^5.5.4": "5.5.6_eslint@10.13.0_eslint-config-prettier@10.1.8_prettier@3.8.4",
+    "npm:eslint-plugin-prettier@^5.5.4": "5.5.6_eslint@10.13.0_eslint-config-prettier@10.1.8_prettier@3.10.3",
     "npm:eslint@^10.13.0": "10.13.0",
     "npm:husky@^9.1.7": "9.1.7",
     "npm:jscpd@^5.4.0": "5.4.0",
     "npm:lino-arguments@0.4.0": "0.4.0",
     "npm:lint-staged@^16.4.0": "16.4.0",
-    "npm:prettier@^3.6.2": "3.8.4",
+    "npm:prettier@^3.10.3": "3.10.3",
     "npm:test-anywhere@~0.8.48": "0.8.50",
     "npm:yaml@2.9.1": "2.9.1"
   },
@@ -519,7 +519,7 @@
       ],
       "bin": true
     },
-    "eslint-plugin-prettier@5.5.6_eslint@10.13.0_eslint-config-prettier@10.1.8_prettier@3.8.4": {
+    "eslint-plugin-prettier@5.5.6_eslint@10.13.0_eslint-config-prettier@10.1.8_prettier@3.10.3": {
       "integrity": "sha512-ifetmTcxWfz+4qRW3pH/ujdTq2jQIj59AxJMIN26K5avYgU8dxycUETQonWiW+wPrYXA0j3Try0l1CnwVQtDqQ==",
       "dependencies": [
         "eslint",
@@ -1017,8 +1017,8 @@
         "fast-diff"
       ]
     },
-    "prettier@3.8.4": {
-      "integrity": "sha512-N2MylSdi48+5N/6S5j+maeHbUSIzzZ5uOcX5Hm4QpV8Dkb1HFjfAKTKX6yNPJQD9AhcT3ifHNB66tWTTJDi11Q==",
+    "prettier@3.10.3": {
+      "integrity": "sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==",
       "bin": true
     },
     "pretty-ms@9.3.1": {
@@ -1206,7 +1206,7 @@
         "npm:jscpd@^5.4.0",
         "npm:lino-arguments@0.4.0",
         "npm:lint-staged@^16.4.0",
-        "npm:prettier@^3.6.2",
+        "npm:prettier@^3.10.3",
         "npm:test-anywhere@~0.8.48",
         "npm:yaml@2.9.1"
       ],

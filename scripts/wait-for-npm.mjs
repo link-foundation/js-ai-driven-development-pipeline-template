@@ -12,7 +12,10 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildPackageVersionUrl } from './npm-registry.mjs';
+import {
+  assertVersionDocument,
+  buildPackageVersionUrl,
+} from './npm-registry.mjs';
 import { formatNpmPackageVersion, readPackageInfo } from './package-info.mjs';
 
 // The first check is immediate; 153 ten-second sleeps span 25.5 minutes.
@@ -164,6 +167,7 @@ export async function checkNpmVersion(
 
   try {
     const response = await fetchFn(url, {
+      signal: AbortSignal.timeout(15000),
       headers: {
         accept: 'application/json',
         'cache-control': 'no-cache',
@@ -192,8 +196,9 @@ export async function checkNpmVersion(
     }
 
     const metadata = await response.json();
+    assertVersionDocument(metadata, packageName, version);
     return {
-      available: metadata?.version === version,
+      available: true,
       status: 'ok',
       httpStatus: response.status,
       url,

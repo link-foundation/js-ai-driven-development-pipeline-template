@@ -6,7 +6,7 @@
  * Key behavior:
  * - Combines all pending changesets into a single changeset file
  * - Uses the highest version bump type (major > minor > patch)
- * - Preserves all descriptions in chronological order (by file modification time)
+ * - Preserves all descriptions in filename order
  * - Removes the individual changeset files after merging
  * - Does nothing if there's only one or no changesets
  * - Fails if any changeset cannot be parsed
@@ -15,13 +15,7 @@
  * even when multiple PRs have merged before a release cycle.
  */
 
-import {
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-  unlinkSync,
-  statSync,
-} from 'fs';
+import { readdirSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 
 import { getChangesetDir, getJsRoot, parseJsRootConfig } from './js-paths.mjs';
@@ -117,15 +111,13 @@ function generateChangesetName() {
  * Parse a changeset file and extract its metadata
  * @param {string} filePath
  * @param {string} packageName
- * @returns {{type: string, description: string, mtime: Date}}
+ * @returns {{type: string, description: string}}
  */
 function parseChangeset(filePath, packageName) {
   let content;
-  let stats;
 
   try {
     content = readFileSync(filePath, 'utf-8');
-    stats = statSync(filePath);
   } catch (error) {
     throw new Error(`Failed to read ${filePath}: ${error.message}`, {
       cause: error,
@@ -155,7 +147,6 @@ function parseChangeset(filePath, packageName) {
   return {
     type: versionTypeMatch[1],
     description,
-    mtime: stats.mtime,
   };
 }
 
@@ -218,7 +209,7 @@ function main() {
 
   // Parse all changesets
   const parsedChangesets = [];
-  for (const file of changesetFiles) {
+  for (const file of changesetFiles.sort()) {
     const filePath = join(changesetDir, file);
     const parsed = parseChangeset(filePath, packageName);
     if (parsed) {
@@ -235,9 +226,6 @@ function main() {
     process.exit(1);
   }
 
-  // Sort by modification time (oldest first) to preserve chronological order
-  parsedChangesets.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
-
   // Determine the highest bump type
   const bumpTypes = parsedChangesets.map((c) => c.type);
   const highestBumpType = getHighestBumpType(bumpTypes);
@@ -246,7 +234,7 @@ function main() {
   console.log(`  Bump types found: ${[...new Set(bumpTypes)].join(', ')}`);
   console.log(`  Using highest: ${highestBumpType}`);
 
-  // Collect descriptions in chronological order
+  // Collect descriptions in filename order
   const descriptions = parsedChangesets
     .filter((c) => c.description)
     .map((c) => c.description);

@@ -85,6 +85,7 @@ export async function isPackageVersionPublished(
 
   const metadataUrl = `${buildPackageVersionUrl(packageName, version, registryUrl)}?cache-bust=${Date.now()}`;
   const response = await fetchFn(metadataUrl, {
+    signal: AbortSignal.timeout(15000),
     headers: {
       accept: 'application/json',
       'cache-control': 'no-cache',
@@ -102,5 +103,14 @@ export async function isPackageVersionPublished(
   }
 
   const metadata = await response.json();
-  return metadata?.version === version;
+  assertVersionDocument(metadata, packageName, version);
+  return true;
+}
+
+export function assertVersionDocument(metadata, packageName, version) {
+  if (metadata?.name !== packageName || metadata?.version !== version) {
+    throw new Error(
+      `Invalid npm version document for ${packageName}@${version}`
+    );
+  }
 }

@@ -168,7 +168,7 @@ If multiple PRs are merged before a release:
 
 - All changesets are merged into one
 - The highest version bump type wins (major > minor > patch)
-- All descriptions are preserved in chronological order
+- All descriptions are preserved in filename order
 
 ## Pull Request Guidelines
 
@@ -367,3 +367,13 @@ SHA-256 digests in `links.yml`. Cross-check release checksum files against the
 GitHub asset digests before committing; the installer requires agreement among
 the committed pin, downloaded archive and published checksum. The optional
 `LYCHEE_DOWNLOAD_BASE_URL` mirror does not bypass the committed digest.
+
+### CI tool freshness
+
+The weekly Security workflow runs `node scripts/check-tool-freshness.mjs`.
+It compares locked root development tools and exact npm package pins in
+workflow install commands with registry metadata. Drift emits an update
+warning. Missing or invalid registry responses fail the comparison.
+Document compatibility constraints by exact package and version in the
+script so future pins receive a fresh review. For example, Playwright must
+match the browsers in the pinned image.

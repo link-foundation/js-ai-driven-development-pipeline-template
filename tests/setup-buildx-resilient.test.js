@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'test-anywhere';
 import { readFileSync, mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { itUnless, sandboxed, noPosixShell } from './helpers/skip.js';
@@ -80,30 +80,27 @@ function runCase({ canonicalOk, mirrorOk }) {
     writeFileSync(file, '');
   }
 
-  let status = 0;
-  let output;
-  try {
-    output = execFileSync('bash', [scriptPath], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        BUILDKIT_IMAGE: 'moby/buildkit:buildx-stable-1',
-        REGISTRY_MIRROR: 'mirror.gcr.io',
-        VERBOSE: 'false',
-        PREPULL_ATTEMPTS: '2',
-        PREPULL_DELAY: '1',
-        CANONICAL_OK: canonicalOk ? '1' : '0',
-        MIRROR_OK: mirrorOk ? '1' : '0',
-        DOCKER_CALLS: calls,
-        DOCKER_PULLED: pulled,
-        DOCKER_TAGGED: tagged,
-      },
-    });
-  } catch (error) {
-    status = error.status ?? 1;
-    output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
-  }
+  const { status, stdout, stderr } = spawnSync('bash', [scriptPath], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      BUILDKIT_IMAGE: 'moby/buildkit:buildx-stable-1',
+      REGISTRY_MIRROR: 'mirror.gcr.io',
+      VERBOSE: 'false',
+      PREPULL_ATTEMPTS: '2',
+      PREPULL_DELAY: '1',
+      CANONICAL_OK: canonicalOk ? '1' : '0',
+      MIRROR_OK: mirrorOk ? '1' : '0',
+      DOCKER_CALLS: calls,
+      DOCKER_PULLED: pulled,
+      DOCKER_TAGGED: tagged,
+    },
+  });
+  const output = stdout + stderr;
+  expect((stderr.match(/Error response from daemon/g) ?? []).length).toBe(
+    canonicalOk ? 0 : mirrorOk ? 2 : 4
+  );
 
   return {
     status,

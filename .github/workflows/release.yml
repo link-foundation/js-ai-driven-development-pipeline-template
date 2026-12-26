@@ -250,7 +250,7 @@ jobs:
           package-manager-cache: false
 
       - name: Check for secrets
-        run: bash scripts/run-with-budget-warning.sh 150 "Secretlint scan" npx --yes -p secretlint@14.0.0 node scripts/check-secrets.mjs
+        run: bash scripts/run-with-budget-warning.sh 150 "Secretlint scan" npx --yes -p secretlint@15.3.0 node scripts/check-secrets.mjs
 
       - uses: ./.github/actions/root-cache
         id: root-cache
@@ -984,11 +984,15 @@ jobs:
             if ! jq -se '
               length == 1 and (.[0] |
                 .schemaVersion == 2 and (.manifests | type == "array") and
+                (.mediaType == "application/vnd.oci.image.index.v1+json" or .mediaType == "application/vnd.docker.distribution.manifest.list.v2+json") and
                 ([.manifests[]
+                  | select(has("artifactType") | not)
+                  | select(.mediaType == "application/vnd.oci.image.manifest.v1+json" or .mediaType == "application/vnd.docker.distribution.manifest.v2+json")
                   | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
                   | select(.digest | type == "string" and test("\\S"))
-                  | select(.platform.os == "linux")
-                  | .platform.architecture]
+                ] | group_by(.digest)
+                | map(map(.platform.os + "/" + .platform.architecture) | unique | select(length == 1) | .[])
+                | map(select(startswith("linux/")) | ltrimstr("linux/"))
                 | index("amd64") != null and index("arm64") != null))
             ' <<<"$manifest" >/dev/null; then
               echo "Published manifest ${IMAGE}:${tag} must include linux/amd64 and linux/arm64" >&2

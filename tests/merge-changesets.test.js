@@ -3,6 +3,8 @@
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  utimesSync,
+  readFileSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -136,3 +138,37 @@ ordinary release note
     }
   );
 });
+itUnless(sandboxed)(
+  'merges byte-identical notes across inverted checkout times',
+  () => {
+    const merge = (times) => {
+      const { root, changesetDir } = createFixture();
+      try {
+        for (const [i, name] of ['a.md', 'b.md'].entries()) {
+          writeChangeset(
+            changesetDir,
+            name,
+            `---\n'fixture-package': ${i ? 'minor' : 'patch'}\n---\n\n${
+              name
+            } note.\n`
+          );
+          utimesSync(path.join(changesetDir, name), times[i], times[i]);
+        }
+        expect(runMergeChangesets(root).status).toBe(0);
+        return readFileSync(
+          path.join(
+            changesetDir,
+            readdirSync(changesetDir).find((x) => x.startsWith('merged-'))
+          ),
+          'utf8'
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    const notes = merge([100, 200]);
+    expect(notes).toBe(merge([200, 100]));
+    expect(notes).toContain('minor');
+    expect(notes).toContain('a.md note.\n\nb.md note.');
+  }
+);

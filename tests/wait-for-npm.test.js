@@ -65,7 +65,7 @@ describe('buildPackageVersionUrl', () => {
 describe('checkNpmVersion', () => {
   it('reports a published version as available', async () => {
     const result = await checkNpmVersion('react', '1.0.0', {
-      fetchFn: async () => response(200, { version: '1.0.0' }),
+      fetchFn: async () => response(200, { name: 'react', version: '1.0.0' }),
       registryUrl: REGISTRY,
     });
 
@@ -79,7 +79,7 @@ describe('checkNpmVersion', () => {
     await checkNpmVersion('react', '1.0.0', {
       fetchFn: async (url, init) => {
         seen = init;
-        return response(200, { version: '1.0.0' });
+        return response(200, { name: 'react', version: '1.0.0' });
       },
       registryUrl: REGISTRY,
     });
@@ -139,19 +139,19 @@ describe('checkNpmVersion', () => {
     expect(result.url).toContain(`${REGISTRY}/react/1.0.0?cache-bust=`);
   });
 
-  it('reports a version mismatch as ok but unavailable', async () => {
+  it('reports a version mismatch as unknown', async () => {
     const result = await checkNpmVersion('react', '1.0.0', {
-      fetchFn: async () => response(200, { version: '1.0.1' }),
+      fetchFn: async () => response(200, { name: 'react', version: '1.0.1' }),
       registryUrl: REGISTRY,
     });
 
     expect(result.available).toBe(false);
-    expect(result.status).toBe('ok');
+    expect(result.status).toBe('unknown');
   });
 
   it('reports an invalid package name as unknown', async () => {
     const result = await checkNpmVersion('', '1.0.0', {
-      fetchFn: async () => response(200, { version: '1.0.0' }),
+      fetchFn: async () => response(200, { name: 'react', version: '1.0.0' }),
       registryUrl: REGISTRY,
     });
 
