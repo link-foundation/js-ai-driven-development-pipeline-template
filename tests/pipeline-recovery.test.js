@@ -93,6 +93,7 @@ it('keeps individual Actions updates and pins both audits', () => {
       version: '1.30.1',
       inputs: '.',
       config: '.github/zizmor.yml',
+      token: '${{ github.token }}',
       persona: index ? 'pedantic' : 'regular',
       'min-confidence': index ? 'high' : 'low',
       ...(index ? { 'min-severity': 'high' } : {}),

@@ -154,6 +154,7 @@ jobs:
           # pins the same invariant in-repo, so the floor only needs to catch
           # the workflows the test cannot see.
           inputs: .
+          token: ${{ github.token }}
           persona: regular
           online-audits: true
           min-confidence: low
