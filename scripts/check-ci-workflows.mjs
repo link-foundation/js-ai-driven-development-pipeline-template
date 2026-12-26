@@ -4,9 +4,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Verified against the action tag's support/versions table, without network in CI:
-// https://github.com/zizmorcore/zizmor-action/blob/v0.6.4/support/versions
-const supportedZizmor = { 'v0.6.4': '1.30.1' };
+// Verified against the action tag's support/locks table, without network in CI:
+// https://github.com/zizmorcore/zizmor-action/blob/v0.8.1/support/locks/zizmor-1.30.1.txt
+const supportedZizmor = { 'v0.8.1': '1.30.1' };
 
 export function checkWorkflowPolicy(text) {
   const errors = [];
@@ -27,6 +27,10 @@ export function checkWorkflowPolicy(text) {
       }
     }
   }
+  checkZizmor(text, errors);
+  return errors;
+}
+function checkZizmor(text, errors) {
   const action = text.match(/zizmorcore\/zizmor-action@(\S+)/)?.[1];
   if (action) {
     const version = text
@@ -36,6 +40,16 @@ export function checkWorkflowPolicy(text) {
       text.matchAll(/zizmor==(\d+\.\d+\.\d+)/g),
       (match) => match[1]
     );
+    for (const pass of text.split('zizmorcore/zizmor-action@').slice(1)) {
+      if (
+        pass.split(/\s/)[0] !== action ||
+        pass
+          .split(/\n\s*- (?:name|uses):/)[0]
+          .match(/\bversion:\s*(\S+)/)?.[1] !== version
+      ) {
+        errors.push('Inconsistent zizmor passes');
+      }
+    }
     if (!version || cliVersions.some((cliVersion) => cliVersion !== version)) {
       errors.push(
         'Every zizmor pass and reproduction command must use the action version'
@@ -45,7 +59,6 @@ export function checkWorkflowPolicy(text) {
       errors.push(`Verify zizmor ${version} is supported by action ${action}`);
     }
   }
-  return errors;
 }
 
 function workflowFiles(directory) {
