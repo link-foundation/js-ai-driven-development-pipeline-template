@@ -40,3 +40,16 @@ no deprecated dependency.
 Sources: [ASAR releases](https://github.com/electron/asar/releases),
 [temp cleanup implementation](https://github.com/bruce/node-temp/blob/master/lib/temp.js),
 [Node removal API](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsrmpath-options-callback).
+
+## Electron rebuild and node-gyp
+
+Use Node 24.15 or later in the 24.x series for the desktop job. Rebuild
+4.2.1 still requests node-gyp 12, which passes a writable Tar extractor to
+the download pipeline. Tar 8 accepts an input stream instead. The scoped
+node-gyp 13.2.0 override supplies that input and drains the remaining bytes
+for checksum verification. Remove the override once rebuild selects a
+compatible installer itself.
+
+On Linux and macOS, `scripts/check-desktop-compat.mjs` resolves node-gyp from
+rebuild and installs a small header fixture from a file and a loopback mirror.
+The Windows desktop job uses the same lock and exercises packaging separately.
