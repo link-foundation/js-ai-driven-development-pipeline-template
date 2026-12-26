@@ -115,3 +115,37 @@ describe('artifact filesystem evidence', () => {
     }
   );
 });
+
+itUnless(sandboxed)(
+  'expands visible evidence with missing matrix outputs and symlinks',
+  async () => {
+    const { artifactSearch } =
+      await import('../.github/actions/artifact-transport/search.mjs');
+    const cwd = await mkdtemp(join(tmpdir(), 'matrix-'));
+    try {
+      const nested = join(cwd, 'linux', 'nested');
+      await mkdir(nested, { recursive: true });
+      const file = join(nested, 'out');
+      await writeFile(file, 'data');
+      await writeFile(join(nested, '.hidden'), 'private');
+      const expected = [file];
+      if (process.platform !== 'win32') {
+        const link = join(nested, 'alias');
+        await symlink(file, link);
+        await symlink(join(cwd, 'missing'), join(nested, 'broken'));
+        expected.push(link);
+      }
+      const input = `${join(cwd, 'linux')}\n${join(cwd, 'windows', '*.zip')}`;
+      const evidence = await collectArtifactFiles(artifactSearch(input), input);
+      assert.equal(evidence.root, cwd);
+      assert.deepEqual(evidence.files.sort(), expected.sort());
+      const missing = join(cwd, '*.missing');
+      await assert.rejects(
+        collectArtifactFiles(artifactSearch(missing), missing),
+        /missing or empty/
+      );
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+);

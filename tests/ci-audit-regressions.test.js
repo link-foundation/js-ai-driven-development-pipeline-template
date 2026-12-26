@@ -153,6 +153,7 @@ describe('CI audit regressions', () => {
         'utf8'
       )
     );
+    assert.equal(lock.packages['node_modules/@actions/glob'], undefined);
     assert.deepEqual(
       Object.entries(lock.packages)
         .filter(([, entry]) => entry.deprecated)

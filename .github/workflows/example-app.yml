@@ -74,6 +74,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     # The deploy job publishes exactly the artifact this run uploaded.
     outputs:
+      index-sha256: ${{ steps.checksum.outputs.digest }}
       pages-artifact-id: ${{ steps.pages-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
@@ -102,6 +103,10 @@ jobs:
           name: universal-example-web
           path: examples/universal-app/dist
           if-no-files-found: error
+
+      - name: Record uploaded Pages content
+        id: checksum
+        run: echo "digest=$(sha256sum examples/universal-app/dist/index.html | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload GitHub Pages artifact
         id: pages-artifact
@@ -179,6 +184,7 @@ jobs:
         id: deployment
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          INDEX_SHA256: ${{ needs.web-build.outputs.index-sha256 }}
           ARTIFACT_ID: ${{ needs.web-build.outputs.pages-artifact-id }}
         run: node --throw-deprecation scripts/deploy-pages.mjs
 
