@@ -10,18 +10,19 @@
  * - A permanent refusal (any other 4xx) fails on the first attempt, with the
  *   status and the GitHub request ID.
  * - Before every retry the deployment of this artifact is looked up. A lost
- *   response may hide a deployment that was created; it is adopted unless it
- *   already failed, so a retry can recover the same artifact's deployment.
+ *   response may hide a deployment that was created; only active work is adopted
+ *   under the writer lock, so a retry can recover the same artifact's deployment.
  * - The deployment is polled until a final state, and cancelled on timeout,
  *   on too many polling errors, or when the job is cancelled.
  *
  * It uses only `fetch` (through ./github-api.mjs), so the deploy job installs
  * no npm dependencies.
  */
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import { URL, pathToFileURL } from 'node:url';
 import { HttpError, describe, githubApi, isTransient } from './github-api.mjs';
 
 export { HttpError, describe, githubApi, isTransient };
@@ -68,12 +69,14 @@ export function oidcToken({ env = process.env, fetchImpl = fetch } = {}) {
 
 /**
  * The deployment of `buildVersion` a retry adopts so that it does not create
- * another one: any that exists and has not reached a failed state.
+ * another one: only an active deployment under the shared writer lock.
  */
 async function existingDeployment(request, base, buildVersion) {
   try {
     const found = await request('GET', `${base}/deployments/${buildVersion}`);
-    return found?.status && !FAILED[found.status]
+    return ['deployment_queued', 'deployment_in_progress'].includes(
+      found?.status
+    )
       ? { ...found, id: buildVersion }
       : null;
   } catch (error) {
@@ -112,6 +115,10 @@ async function createWithRetry(options) {
     try {
       return await createDeployment(options, attempt);
     } catch (error) {
+      // A creation error can echo the request body, including the OIDC token.
+      if (error instanceof HttpError) {
+        error.body = undefined;
+      }
       if (!isTransient(error) || attempt >= attempts) {
         throw new Error(
           `Creating the Pages deployment failed after ${attempt} attempt(s): ${describe(error)}`,
@@ -225,13 +232,7 @@ export async function deployPages({
 }) {
   validate({ artifactId, sourceSha, repository });
   const uploadId = Number(artifactId);
-  // Pages status responses have no artifact ID. Bind the version used for
-  // creation and retry lookup to this upload, even when a rebuild shares its SHA.
-  const buildVersion = createHash('sha256')
-    .update(
-      JSON.stringify([repository.toLowerCase(), String(uploadId), sourceSha])
-    )
-    .digest('hex');
+  const buildVersion = sourceSha;
   const options = {
     request,
     getIdToken,
@@ -268,6 +269,37 @@ export function annotation(error) {
   return `::error title=Pages deployment failed::${text}`;
 }
 
+export async function verifySite(
+  pageUrl,
+  expected,
+  fetchImpl = fetch,
+  sleep = delay
+) {
+  if (!/^[0-9a-f]{64}$/.test(expected)) {
+    throw new Error('Missing uploaded index checksum');
+  }
+  const url = new URL('index.html', pageUrl.replace(/\/?$/, '/'));
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt) {
+      await sleep(5000);
+    }
+    url.searchParams.set('verify', `${expected}-${attempt}`);
+    const response = await fetchImpl(url, {
+      signal: AbortSignal.timeout(10000),
+      cache: 'no-store',
+    });
+    if (
+      response.ok &&
+      createHash('sha256')
+        .update(new Uint8Array(await response.arrayBuffer()))
+        .digest('hex') === expected
+    ) {
+      return;
+    }
+  }
+  throw new Error('Public Pages index differs from uploaded content');
+}
+
 export async function main(env = process.env) {
   const request = githubApi({
     token: env.GITHUB_TOKEN,
@@ -289,12 +321,15 @@ export async function main(env = process.env) {
     getIdToken: oidcToken({ env }),
     repository: env.GITHUB_REPOSITORY,
     artifactId: env.ARTIFACT_ID,
-    buildVersion: env.GITHUB_SHA,
+    buildVersion: execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim(),
     onCreated: (id) => {
       pending = id;
     },
   });
   pending = null;
+  await verifySite(pageUrl, env.INDEX_SHA256);
   if (env.GITHUB_OUTPUT) {
     appendFileSync(env.GITHUB_OUTPUT, `page_url=${pageUrl}\n`);
   }

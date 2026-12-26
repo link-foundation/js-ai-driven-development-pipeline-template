@@ -475,3 +475,24 @@ describe('budget coverage across workflow and composite steps', () => {
     ).toBe(600);
   });
 });
+
+it('counts fixed repeats and rejects dynamic loop deadlines', () => {
+  const budget = (list) =>
+    getJobBudgets(
+      {},
+      {
+        steps: [
+          {
+            run: `for attempt in ${
+              list
+            }; do bash scripts/run-with-budget-warning.sh 30 probe npm test; done`,
+          },
+        ],
+      },
+      new Map(),
+      [],
+      'test'
+    );
+  expect(getConcurrentBudgetSeconds(budget('1 2 3'))).toBe(90);
+  expect(() => budget('$attempts')).toThrow(/Ambiguous loop/);
+});

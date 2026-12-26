@@ -116,18 +116,51 @@ function actionBudgets(step, context) {
   });
 }
 
+function trackLoop(loops, words) {
+  if (words[0] === 'done') {
+    loops.pop();
+  }
+  if (['for', 'while', 'until', 'select'].includes(words[0])) {
+    const items = words.slice(3);
+    loops.push(
+      words[0] === 'for' &&
+        words[2] === 'in' &&
+        items.length &&
+        items.every((item) => /^[\w./:-]+$/.test(item))
+        ? items.length
+        : NaN
+    );
+  }
+}
+
+function loopCount(loops) {
+  const repetitions = loops.reduce((count, n) => count * n, 1);
+  if (!Number.isSafeInteger(repetitions)) {
+    throw new Error(
+      'Ambiguous loop around a budgeted command. Wrap the entire loop in one deadline.'
+    );
+  }
+  return repetitions;
+}
+
 export function collectStepBudgets(steps, context) {
   const budgets = [];
   for (const step of steps) {
     const conditions = [...context.conditions, step.if].filter(Boolean);
     const env = { ...context.env, ...step.env };
+    const loops = [];
     for (const command of shellCommands(step.run ?? '')) {
       const words = commandWords(command);
+      trackLoop(loops, words);
       const [script, raw, label, ...wrapped] = afterInterpreter(words);
       if (WRAPPER.test(script ?? '')) {
+        const repetitions = loopCount(loops);
         budgets.push({
           label: label ?? step.name,
-          seconds: label && wrapped.length ? budgetSeconds(raw, env) : NaN,
+          seconds:
+            label && wrapped.length
+              ? repetitions * budgetSeconds(raw, env)
+              : NaN,
           conditions,
           source: JSON.stringify(raw) ?? 'missing budget',
         });

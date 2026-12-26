@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'test-anywhere';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  rmSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -503,6 +509,15 @@ describe('npm OIDC package exchange regression', () => {
 // DELETE that cancels the empty session is cleanup with its own status:
 // Docker Hub can answer it 401 with a delete-scope challenge, which says
 // nothing about push access and must not be reported as a cancellation.
+function deleteRequests(fixtures) {
+  const file = join(fixtures, 'requests');
+  return existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('DELETE '))
+    : [];
+}
+
 describe('Docker Hub upload-session cancellation', () => {
   const DOCKER_ENV = {
     PREFLIGHT_MODE: 'release',
@@ -514,15 +529,25 @@ describe('Docker Hub upload-session cancellation', () => {
   const SESSION =
     '/v2/acme/widget/blobs/uploads/stub-session?_state=private-upload-state';
 
-  function deleteRequests(fixtures) {
-    const file = join(fixtures, 'requests');
-    return existsSync(file)
-      ? readFileSync(file, 'utf8')
-          .split('\n')
-          .filter((line) => line.startsWith('DELETE '))
-      : [];
-  }
-
+  itUnless(sandboxed)(
+    'only cancels a unique padded Location in the final response',
+    async () => {
+      for (const [location, count] of [
+        [` \t${SESSION} \t`, 1],
+        [`${SESSION}\r\nLoCaTiOn: ${SESSION}2`, 0],
+      ]) {
+        const fixtures = makeFixtures({ location });
+        try {
+          const { code, stdout } = await runPreflight(DOCKER_ENV, fixtures);
+          expect(code).toBe(0);
+          expectNoSecrets(stdout);
+          expect(deleteRequests(fixtures).length).toBe(count);
+        } finally {
+          rmSync(fixtures, { recursive: true, force: true });
+        }
+      }
+    }
+  );
   function expectNoSecrets(stdout) {
     expect(stdout).not.toContain('private-upload-state');
     expect(stdout).not.toContain('stub-session');
@@ -674,6 +699,24 @@ itUnless(sandboxed)(
             ? 'rejected credentials for acme/widget (401). Check DOCKERHUB_USERNAME and DOCKERHUB_TOKEN'
             : 'token endpoint unavailable'
         );
+      }
+    }
+  }
+);
+itUnless(sandboxed)(
+  'validates explicit preflight modes before probing',
+  async () => {
+    for (const [mode, expected] of [
+      [undefined, 0],
+      ['report', 0],
+      ['release', 1],
+      ['relase', 2],
+      ['', 2],
+    ]) {
+      const result = await runPreflight({ PREFLIGHT_MODE: mode }, '');
+      expect(result.code).toBe(expected);
+      if (expected === 2) {
+        expect(result.stdout).toBe('');
       }
     }
   }

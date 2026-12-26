@@ -110,6 +110,7 @@ jobs:
         run: mkdir "$RUNNER_TEMP/interpreter"
 
       - name: Analyze
+        id: analyze
         env:
           CODEQL_ACTION_EXTRA_OPTIONS: >-
             {"database":{"interpret-results":["--logdir=${{ runner.temp }}/interpreter"]}}
@@ -123,6 +124,12 @@ jobs:
           mkdir -p codeql-results
           cp -R "$RUNNER_TEMP/interpreter" codeql-results/
           node scripts/check-codeql-results.mjs codeql-results
+
+      - name: Verify stored CodeQL analysis
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
+        run: node scripts/check-stored-analysis.mjs
 
       - name: Preserve CodeQL reports
         if: ${{ !cancelled() }}
@@ -242,3 +249,7 @@ jobs:
           RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           HEAD_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.number) || github.ref }}
         run: bash scripts/check-pipeline-status.sh
+
+      - name: Compare npm CI tools with the registry
+        if: github.event_name == 'schedule'
+        run: node scripts/check-tool-freshness.mjs

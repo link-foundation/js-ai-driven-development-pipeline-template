@@ -31,7 +31,11 @@
 
 set -u
 
-MODE="${PREFLIGHT_MODE:-report}"
+MODE="${PREFLIGHT_MODE-report}"
+case "$MODE" in
+  release|report) ;;
+  *) echo 'PREFLIGHT_MODE must be release or report' >&2; exit 2 ;;
+esac
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmjs.org}"
 DOCKER_REGISTRY="${DOCKER_REGISTRY:-https://registry-1.docker.io}"
 DOCKER_AUTH="${DOCKER_AUTH:-https://auth.docker.io}"
@@ -339,16 +343,20 @@ check_docker_hub() {
   # Proxies and informational responses can precede the registry headers.
   status=''
   location=''
-  local line
+  local line locations=0
   while IFS= read -r line; do
     line=${line%$'\r'}
     if [[ "$line" =~ ^HTTP/[0-9.]+[[:space:]]+([0-9]{3}) ]]; then
       status=${BASH_REMATCH[1]}
       location=''
+      locations=0
     elif [[ "$line" =~ ^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*(.*)$ ]]; then
+      locations=$((locations + 1))
       location=${BASH_REMATCH[1]}
+      location=${location%"${location##*[![:blank:]]}"}
     fi
   done <<< "$headers"
+  if [ "$locations" -ne 1 ]; then location=''; fi
 
   case "$status" in
     202)

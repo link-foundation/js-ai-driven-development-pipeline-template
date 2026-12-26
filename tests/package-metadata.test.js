@@ -48,7 +48,7 @@ describe('publishable package metadata', () => {
 
   it('defines a globally installable CLI command', () => {
     expect(packageJson.bin).toEqual({
-      'example-package-name': './bin/example-package-name.js',
+      'example-package-name': 'bin/example-package-name.js',
     });
     expect(existsSync('bin/example-package-name.js')).toBe(true);
   });

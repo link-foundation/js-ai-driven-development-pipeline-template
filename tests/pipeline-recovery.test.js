@@ -77,17 +77,34 @@ it('batches complete named archive members', () => {
   batch.flush();
   assert.deepEqual(inputs, ['\na\n123\nb\n123', '\nc\n123']);
 });
-it('keeps individual Actions updates and isolates pinned pipx storage', () => {
+it('keeps individual Actions updates and pins both audits', () => {
   const actions = parse(read('.github/dependabot.yml')).updates.find(
     (x) => x['package-ecosystem'] === 'github-actions'
   );
   assert.equal(actions.groups, undefined);
-  const step = parse(
-    read('.github/workflows/workflows.yml')
-  ).jobs.zizmor.steps.find((x) => x.run?.includes('pipx run zizmor==1.30.1'));
-  for (const key of ['PIPX_HOME', 'PIPX_SHARED_LIBS', 'PIPX_BIN_DIR']) {
-    assert.ok(step.env[key].startsWith('${{ runner.temp }}/'));
+  const steps = parse(read('.github/workflows/workflows.yml')).jobs.zizmor
+    .steps;
+  const passes = steps.filter(
+    (x) => x.uses === 'zizmorcore/zizmor-action@v0.8.1'
+  );
+  assert.equal(passes.length, 2);
+  for (const [index, step] of passes.entries()) {
+    assert.deepEqual(step.with, {
+      version: '1.30.1',
+      inputs: '.',
+      config: '.github/zizmor.yml',
+      token: '${{ github.token }}',
+      persona: index ? 'pedantic' : 'regular',
+      'min-confidence': index ? 'high' : 'low',
+      ...(index ? { 'min-severity': 'high' } : {}),
+      'online-audits': true,
+      'advanced-security': false,
+      annotations: true,
+    });
+    assert.ok(!step['continue-on-error']);
   }
+  assert.equal(passes[1]['timeout-minutes'], 6);
+  assert.ok(!steps.some((step) => step.run?.includes('pipx')));
 });
 it('retries incomplete Bun setup once with the same version and checks the executable', () => {
   const steps = parse(read('.github/actions/setup-bun/action.yml')).runs.steps;
@@ -150,39 +167,6 @@ exit 17
         assert.equal(read(calls), 'ci --ignore-scripts\n'.repeat(count));
         assert.match(result.stdout + result.stderr, new RegExp(error));
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-);
-
-itUnless(sandboxed, noPosixShell)(
-  'runs the audit in job storage and propagates findings',
-  () => {
-    const dir = mkdtempSync(join(tmpdir(), 'audit-'));
-    try {
-      const step = parse(
-        read('.github/workflows/workflows.yml')
-      ).jobs.zizmor.steps.find((x) => x.run?.includes('pipx run'));
-      writeFileSync(
-        join(dir, 'pipx'),
-        `#!/bin/sh
-set -eu
-mkdir -p "$PIPX_HOME" "$PIPX_SHARED_LIBS" "$PIPX_BIN_DIR"
-test "$2" = zizmor==1.30.1
-exit 13
-`,
-        { mode: 0o755 }
-      );
-      const env = {
-        ...process.env,
-        PATH: `${dir}:${process.env.PATH}`,
-        BUDGET_POLL_SECONDS: '0.1',
-      };
-      for (const key of ['PIPX_HOME', 'PIPX_SHARED_LIBS', 'PIPX_BIN_DIR']) {
-        env[key] = step.env[key].replace('${{ runner.temp }}', dir);
-      }
-      assert.equal(spawnSync('bash', ['-c', step.run], { env }).status, 13);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

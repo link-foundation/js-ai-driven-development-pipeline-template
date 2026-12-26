@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'test-anywhere';
 
 import {
+  verifySite,
   annotation,
   deployPages,
   describe as explain,
@@ -17,11 +18,7 @@ import {
 } from '../scripts/deploy-pages.mjs';
 
 const SHA = 'abc123';
-// SHA-256 of ["owner/site","42","abc123"] and the corresponding artifact 41 key.
-const version =
-  '3b5540032552f071eba541f22d09084811ca35d5336890624e578594211038a9';
-const previousVersion =
-  '41b5972b55bbff928a5a3897fb924995bdac49844286c5e431bce810e7dc453d';
+const version = SHA;
 const base = '/repos/owner/site/pages';
 const http = (status, text = '', requestId = undefined) =>
   new HttpError(status, text, {
@@ -89,7 +86,6 @@ describe('deploy-pages: creating the deployment', () => {
       ],
       // A legacy source-SHA lookup would find artifact 41 here.
       [`GET ${base}/deployments/${SHA}`]: [{ status: 'succeed' }],
-      [`GET ${base}/deployments/${previousVersion}`]: [{ status: 'succeed' }],
       [`GET ${base}/deployments/7`]: [
         { status: 'deployment_queued' },
         { status: 'succeed' },
@@ -134,10 +130,13 @@ describe('deploy-pages: creating the deployment', () => {
 
   it('fails a permanent 4xx at once, naming the status and request ID', async () => {
     for (const status of [400, 401, 403, 404, 422]) {
+      const refusal = http(status, 'Refused', 'AA00:25F91');
+      refusal.body = 'private-token';
       const { request, calls } = api({
-        [`POST ${base}/deployments`]: [http(status, 'Refused', 'AA00:25F91')],
+        [`POST ${base}/deployments`]: [refusal],
       });
       const error = await rejection(run(request).promise);
+      expect(error.message).not.toContain('private-token');
       expect(error.message).toContain(`HTTP ${status} Refused`);
       expect(error.message).toContain('request ID AA00:25F91');
       expect(error.message).toContain('after 1 attempt(s)');
@@ -161,7 +160,6 @@ describe('deploy-pages: creating the deployment', () => {
   it('adopts a deployment whose creation response was lost', async () => {
     const { request, calls, bodies, posts } = api({
       [`POST ${base}/deployments`]: [new TypeError('fetch failed')],
-      [`GET ${base}/deployments/${SHA}`]: [{ status: 'succeed' }],
       [`GET ${base}/deployments/${version}`]: [
         { status: 'deployment_in_progress' },
         { status: 'succeed' },
@@ -346,4 +344,28 @@ describe('deploy-pages: GitHub clients', () => {
       '::error title=Pages deployment failed::50%25 done%0Asecond line'
     );
   });
+});
+it('checks the public index after propagation', async () => {
+  const digest =
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  let calls = 0;
+  await verifySite(
+    created.page_url,
+    digest,
+    () => new globalThis.Response(++calls === 2 ? 'abc' : 'old'),
+    async () => {}
+  );
+  expect(calls).toBe(2);
+  expect(
+    (
+      await rejection(
+        verifySite(
+          created.page_url,
+          digest,
+          () => new globalThis.Response('old'),
+          async () => {}
+        )
+      )
+    ).message
+  ).toContain('differs');
 });

@@ -65,7 +65,7 @@ describe('workflow linting job', () => {
 
   // zizmor-action resolves the version from a static table shipped inside
   // the action, and `latest` there is frozen at the version current when
-  // the action was tagged (v0.6.4 -> zizmor 1.30.1). Naming the version
+  // the action was tagged (v0.8.1 -> zizmor 1.30.1). Naming the version
   // keeps the analyser that reproduces a CI finding pinned in the diff.
   it('pins the zizmor version the action installs', () => {
     const zizmorStep = workflowsWorkflow.slice(
@@ -79,9 +79,9 @@ describe('workflow linting job', () => {
   // The unpinned-images audit that covers `uses: docker://` and `container:`
   // references is Pedantic-persona, so the regular pass above never runs it.
   it('adds a narrow pedantic pass for the pedantic-only audits', () => {
-    expect(workflowsWorkflow).toContain('--persona pedantic');
-    expect(workflowsWorkflow).toContain('--min-severity high');
-    expect(workflowsWorkflow).toContain('--min-confidence high');
+    expect(workflowsWorkflow).toContain('persona: pedantic');
+    expect(workflowsWorkflow).toContain('min-severity: high');
+    expect(workflowsWorkflow).toContain('min-confidence: high');
   });
 
   it('bounds every job with a timeout backstop', () => {
@@ -208,17 +208,17 @@ describe('reproducible workflow tooling and runner policy', () => {
       /^\s+version: (\d+\.\d+\.\d+)$/m
     )?.[1];
     const versions = Array.from(
-      workflowsWorkflow.matchAll(/zizmor==(\d+\.\d+\.\d+)/g),
+      workflowsWorkflow.matchAll(/version: (\d+\.\d+\.\d+)/g),
       (match) => match[1]
     );
     expect(versions.length).toBe(2);
     expect(versions).toEqual([version, version]);
-    expect(workflowsWorkflow).toContain('zizmorcore/zizmor-action@v0.6.4');
+    expect(workflowsWorkflow).toContain('zizmorcore/zizmor-action@v0.8.1');
     expect(['1.30.0', '1.30.1']).toContain(version);
   });
-  it('pins Secretlint 14 and uses the built-in recommended preset', () => {
+  it('pins Secretlint 15 and uses the built-in recommended preset', () => {
     const cli = releaseWorkflow.match(/-p secretlint@(\d+\.\d+\.\d+)/)?.[1];
-    expect(cli).toBe('14.0.0');
+    expect(cli).toBe('15.3.0');
     expect(releaseWorkflow).not.toContain('secretlint-rule-preset-recommend@');
     expect(readFileSync('.secretlintrc.json', 'utf8')).toContain(
       '"id": "@secretlint/secretlint-rule-preset-recommend"'

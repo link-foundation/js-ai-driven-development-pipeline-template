@@ -229,8 +229,13 @@ describe('artifact transport integration requirement', () => {
       '.github/actions/artifact-transport/index.mjs',
       'utf8'
     );
-    assert.match(entry, /followSymbolicLinks: true/);
-    assert.match(entry, /omitBrokenSymbolicLinks: true/);
+    assert.match(entry, /artifactSearch\(input\)/);
+    const search = readFileSync(
+      '.github/actions/artifact-transport/search.mjs',
+      'utf8'
+    );
+    assert.match(search, /await stat\(file\)/);
+    assert.match(search, /error\.code !== 'ENOENT'/);
     assert.match(entry, /core\.getInput\('required-file'\)/);
     assert.match(
       readFileSync('.github/actions/artifact-transport/action.yml', 'utf8'),

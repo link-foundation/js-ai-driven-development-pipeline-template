@@ -24,7 +24,7 @@ function octal(value) {
 
 function paxPath(content, type) {
   let name;
-  for (let position = 0; position < content.length; ) {
+  for (let position = 0; position < content.length;) {
     const space = content.indexOf(32, position);
     const text = content.subarray(position, space).toString();
     const length = Number(text);
@@ -82,7 +82,7 @@ function tarHeader(tar, offset, nextName) {
 export function readTarEntries(tar) {
   const entries = [];
   let nextName;
-  for (let offset = 0; ; ) {
+  for (let offset = 0; ;) {
     if (entries.length >= 10000) {
       throw new Error('Tar entry count limit exceeded');
     }

@@ -18,7 +18,7 @@
  *     rerun, and rerunning cannot turn that run green);
  *   - the run already reached its attempt limit, was rerun by someone else,
  *     or a newer run of the same workflow, branch and event exists.
- *   Status gates (`Pipeline Status`) fail because of the jobs they need, so
+ *   Status gates (`Pipeline Status`) may fail because of the jobs they need, so
  *   their own failure does not block the rerun; it is rerun as a dependent.
  * - `report` (scripts/check-pipeline-status.sh): prints the unacquired jobs
  *   of the current attempt, one name per line. JOBS_JSON (a jobs API
@@ -30,7 +30,7 @@ import { describe, githubApi } from './github-api.mjs';
 
 export const GATE_JOBS = ['Pipeline Status'];
 export const MAX_ATTEMPTS = 3;
-const FAILED = new Set(['failure', 'cancelled', 'timed_out']);
+const PASSED = new Set(['success', 'skipped', 'neutral']);
 
 function neverStarted(job) {
   return (
@@ -55,9 +55,40 @@ export function isUnacquired(job) {
   );
 }
 
+function failedGateStep(job) {
+  if (job.conclusion !== 'failure' || !Array.isArray(job.steps)) {
+    return false;
+  }
+  const failed = job.steps.filter(
+    (step) => !['success', 'skipped'].includes(step.conclusion)
+  );
+  return (
+    failed.length === 1 &&
+    failed[0].conclusion === 'failure' &&
+    failed[0].name ===
+      'Fail the run when a required job was cancelled or failed'
+  );
+}
+
+function aggregateFailure(job) {
+  return (
+    failedGateStep(job) &&
+    Array.isArray(job.annotations) &&
+    job.annotations.some(
+      ({ message }) =>
+        typeof message === 'string' &&
+        /^(?:Failing jobs: |.+\. No supersede accounts for these cancellations;|.+\. GitHub could not provide a runner, so no code ran\.)/.test(
+          message
+        )
+    )
+  );
+}
+
 async function confirmAcquisitionFailures(request, repository, jobs) {
   const results = jobs.map((job) => ({ ...job }));
-  for (const job of results.filter(neverStarted)) {
+  for (const job of results.filter(
+    (j) => neverStarted(j) || failedGateStep(j)
+  )) {
     const id = job.check_run_url?.match(/\/check-runs\/(\d+)$/)?.[1];
     job.annotations = [];
     if (!id) {
@@ -71,7 +102,8 @@ async function confirmAcquisitionFailures(request, repository, jobs) {
       if (
         !Array.isArray(job.annotations) ||
         job.annotations.length < 100 ||
-        isUnacquired(job)
+        isUnacquired(job) ||
+        aggregateFailure(job)
       ) {
         break;
       }
@@ -92,8 +124,8 @@ export function classifyJobs(jobs, { gateJobs = GATE_JOBS } = {}) {
     if (isUnacquired(job)) {
       unacquired.push(job.name);
     } else if (
-      FAILED.has(job.conclusion) &&
-      (neverStarted(job) || !gateJobs.includes(job.name))
+      !PASSED.has(job.conclusion) &&
+      (!gateJobs.includes(job.name) || !aggregateFailure(job))
     ) {
       failed.push(job.name);
     }

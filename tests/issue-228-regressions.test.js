@@ -38,8 +38,10 @@ describe('repository-wide workflow audit coverage', () => {
     const step = workflow.slice(
       workflow.indexOf('- name: Audit for pedantic-only')
     );
-    expect(step).toContain('GH_TOKEN: ${{ github.token }}');
-    expect(step).toMatch(/--min-confidence high \\\n\s+\.\n/);
+    expect(step).toContain('token: ${{ github.token }}');
+    expect(step).toContain('online-audits: true');
+    expect(step).toContain('min-confidence: high');
+    expect(step).toMatch(/^ +inputs: \.$/m);
   });
 });
 

@@ -231,7 +231,7 @@ The CI/CD pipeline is designed to handle concurrent PRs gracefully:
 
 - **Release-time Merging**: If multiple changesets exist when releasing, they are automatically merged into a single changeset with:
   - The highest version bump type (major > minor > patch)
-  - All descriptions preserved in chronological order
+  - All descriptions preserved in filename order
 
 This design decouples PR validation from the need to pull changes from the default branch, reducing conflicts and ensuring that even if CI/CD fails, all unpublished changesets will still get published when the error is resolved.
 

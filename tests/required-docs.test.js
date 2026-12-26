@@ -175,3 +175,14 @@ describe('check-required-docs.sh', () => {
     }
   );
 });
+
+it('links issue 33 timeline and inventory to the saved run transcript', () => {
+  const dir = 'docs/case-studies/issue-33';
+  const link = './ci-logs/release-24395209194.txt';
+  expect(
+    readFileSync(path.join(dir, 'README.md'), 'utf8').split(
+      `[24395209194](${link})`
+    ).length
+  ).toBe(3);
+  expect(readFileSync(path.join(dir, link), 'utf8').length).toBeGreaterThan(0);
+});

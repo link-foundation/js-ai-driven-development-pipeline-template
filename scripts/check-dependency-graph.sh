@@ -29,7 +29,13 @@ debug() {
 classify() {
   local status="$1" response="$2"
   if [ "$status" = 0 ]; then
-    echo enabled
+    if jq -se 'length == 1 and (.[0] | type == "array" and all(.[];
+      type == "object" and (.change_type == "added" or .change_type == "removed")
+      and ([.manifest, .ecosystem, .name, .version] | all(type == "string"))))' <<< "$response" >/dev/null 2>&1; then
+      echo enabled
+    else
+      echo retry
+    fi
   elif printf '%s' "$response" | grep -Eqi 'rate limit|\(HTTP (429|5[0-9][0-9])\)|unexpected end of JSON input|connection reset|timed? out'; then
     echo retry
   elif printf '%s' "$response" | grep -Eqi 'dependency graph (is|has been) (disabled|not enabled)'; then

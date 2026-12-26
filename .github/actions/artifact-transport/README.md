@@ -3,7 +3,7 @@
 This action keeps the official `@actions/artifact` client for authentication,
 immutable artifact IDs, digests and transport. Scoped npm overrides pin the
 SDK's original `unzip-stream` 0.3.4 and replace `archiver-utils`' deprecated
-glob 10.5.0 with glob 14.0.3, which preserves the only API it uses,
+glob 10.5.0 with glob 14.0.7, which preserves the only API it uses,
 `glob.sync`.
 
 Downloads use the SDK's documented `skipDecompress` option and pass the digest
@@ -42,3 +42,8 @@ dependency. Remove the extraction adapter and reader pin when the official SDK
 provides a reader without runtime deprecations. Keep the local and hosted
 assertions when updating versions. All three npm locks are audited on every PR
 and on the weekly security schedule.
+
+Upload discovery in `search.mjs` uses the glob iterator and glob-parent.
+The search roots include missing outputs so successful matrix legs keep
+their relative paths. The artifact file tests check visible directory
+contents, file symlinks, broken links and the empty evidence refusal.
