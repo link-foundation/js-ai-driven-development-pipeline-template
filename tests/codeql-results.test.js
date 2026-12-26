@@ -311,3 +311,32 @@ itUnless(sandboxed)(
     }
   }
 );
+
+itUnless(sandboxed)(
+  'requires a usable hosted analysis even with clean local SARIF',
+  async () => {
+    const { checkStoredAnalysis } =
+      await import('../scripts/check-stored-analysis.mjs');
+    assert.equal(check([report()]).status, 0);
+    const record = { sarif_id: 'upload', commit_sha: 'sha', error: '' };
+    const verify = (rows) =>
+      checkStoredAnalysis(
+        (method, path) => {
+          assert.match(path, /analyses\?sarif_id=upload&/);
+          return rows;
+        },
+        'owner/repo',
+        'upload',
+        'sha'
+      );
+    await verify([record]);
+    for (const rows of [
+      [],
+      [{ ...record, error: 'Unknown Error' }],
+      [{ ...record, commit_sha: 'old' }],
+      [{ ...record, sarif_id: 'old' }],
+    ]) {
+      await assert.rejects(verify(rows));
+    }
+  }
+);

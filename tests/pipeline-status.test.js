@@ -669,3 +669,21 @@ describe('effective job cancellation policy reader', () => {
     }
   );
 });
+itUnless(sandboxed, noPosixShell)(
+  'rejects missing evidence and invalid job IDs',
+  () => {
+    for (const needs of [
+      {},
+      [],
+      null,
+      { '': { result: 'failure' } },
+      { 'bad id': { result: 'success' } },
+    ]) {
+      expect(runGate(needs).status).not.toBe(0);
+    }
+    expect(
+      runGate({ lint: { result: 'success' }, optional: { result: 'skipped' } })
+        .status
+    ).toBe(0);
+  }
+);

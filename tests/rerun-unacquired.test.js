@@ -42,7 +42,17 @@ const notAcquired = {
 };
 const annotationRoute =
   'GET /repos/owner/repo/check-runs/42/annotations?per_page=100&page=1';
-const gate = job('Pipeline Status', 'failure');
+const gate = {
+  ...job('Pipeline Status', 'failure'),
+  check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/43',
+  steps: [
+    {
+      name: 'Fail the run when a required job was cancelled or failed',
+      conclusion: 'failure',
+    },
+  ],
+  annotations: [{ message: 'Failing jobs: test' }],
+};
 const passed = job('lint', 'success');
 
 /** A scripted GitHub API: every request must be expected. */
@@ -75,6 +85,7 @@ function runRoutes({
     'GET /repos/owner/repo/actions/runs/100/attempts/1/jobs?per_page=100&page=1':
       { total_count: jobs.length, jobs },
     [annotationRoute]: annotations,
+    [annotationRoute.replace('/42/', '/43/')]: gate.annotations,
     'POST /repos/owner/repo/actions/runs/100/rerun-failed-jobs': {},
   };
 }
@@ -372,4 +383,16 @@ it('retries temporary GitHub GET failures and attempts each write only once', as
   });
   await assert.rejects(post('POST', '/fixture'), SyntaxError);
   expect(calls).toBe(1);
+});
+it('blocks independent gate failures even alongside runner loss', () => {
+  for (const independent of [
+    { steps: [{ name: 'Checkout', conclusion: 'failure' }] },
+    { annotations: [] },
+    { conclusion: 'timed_out' },
+    { conclusion: 'cancelled' },
+  ]) {
+    expect(
+      classifyJobs([notAcquired, { ...gate, ...independent }]).failed
+    ).toEqual(['Pipeline Status']);
+  }
 });

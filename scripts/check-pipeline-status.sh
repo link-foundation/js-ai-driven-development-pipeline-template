@@ -35,6 +35,11 @@ run_is_superseded() {
 select_by_result() {
   NEEDS_JSON="${NEEDS_JSON}" WANT_RESULT="$1" node --input-type=module -e '
     const needs = JSON.parse(process.env.NEEDS_JSON);
+    if (!needs || typeof needs !== "object" || Array.isArray(needs) ||
+        !Object.keys(needs).length ||
+        Object.keys(needs).some(name => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) {
+      throw new Error("Expected a nonempty needs object with valid job IDs");
+    }
     const want = process.env.WANT_RESULT;
     const matches = (result) => want === "cancelled"
       ? result === "cancelled"

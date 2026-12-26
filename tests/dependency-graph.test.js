@@ -13,8 +13,9 @@ function probe(answer, mode = '', recovery = false) {
       join(dir, 'gh'),
       `#!/usr/bin/env bash
 printf 'call\\n' >> "$CALLS"
-if [[ "$RECOVERY" == 1 && -s "$CALLS" && $(wc -l < "$CALLS") -gt 1 ]]; then exit 0; fi
-if [[ "$ANSWER" == enabled ]]; then exit 0; fi
+if [[ "$RECOVERY" == 1 && -s "$CALLS" && $(wc -l < "$CALLS") -gt 1 ]]; then echo "[]"; exit 0; fi
+if [[ "$ANSWER" == enabled ]]; then echo "[]"; exit 0; fi
+if [[ "$ANSWER" == json:* ]]; then echo "\${ANSWER#json:}"; exit 0; fi
 printf '%s\\n' "$ANSWER" >&2
 exit 1
 `,
@@ -104,4 +105,26 @@ describe('dependency graph prerequisite', () => {
       expect(recovered.output).toContain('state=enabled');
     }
   );
+});
+itShell('validates a single complete comparison before enabling review', () => {
+  const change = {
+    change_type: 'added',
+    manifest: 'a',
+    ecosystem: 'npm',
+    name: 'x',
+    version: '1',
+  };
+  expect(probe(`json:${JSON.stringify([change])}`).status).toBe(0);
+  for (const input of [
+    '[{}]',
+    '[] []',
+    'null',
+    'bad',
+    JSON.stringify([{ ...change, version: 1 }]),
+  ]) {
+    const result = probe(`json:${input}`);
+    expect(result.calls).toBe(2);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('state=unavailable');
+  }
 });
