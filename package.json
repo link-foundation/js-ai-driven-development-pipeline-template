@@ -78,7 +78,7 @@
     "lino-arguments": "0.4.0",
     "lint-staged": "^16.4.0",
     "prettier": "^3.10.3",
-    "test-anywhere": "^0.8.48",
+    "test-anywhere": "^0.9.1",
     "yaml": "2.9.1"
   },
   "lint-staged": {
