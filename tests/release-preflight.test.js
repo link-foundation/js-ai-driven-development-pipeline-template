@@ -755,7 +755,10 @@ itUnless(sandboxed)(
       ['relase', 2],
       ['', 2],
     ]) {
-      const result = await runPreflight({ PREFLIGHT_MODE: mode }, '');
+      const result = await runPreflight(
+        { PREFLIGHT_MODE: mode },
+        makeFixtures()
+      );
       expect(result.code).toBe(expected);
       if (expected === 2) {
         expect(result.stdout).toBe('');
