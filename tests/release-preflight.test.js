@@ -83,6 +83,8 @@ function runPreflight(env, fixtureDir) {
         // (notably node, which the script uses for JSON parsing) stays real.
         PATH: `${STUB_DIR}:${process.env.PATH}`,
         PREFLIGHT_FIXTURE_DIR: fixtureDir,
+        GITHUB_OUTPUT: join(fixtureDir, 'outputs'),
+        GITHUB_STEP_SUMMARY: join(fixtureDir, 'summary'),
         ACTIONS_ID_TOKEN_REQUEST_URL: '',
         ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'private-request-token',
         NPM_TOKEN: '',
@@ -333,9 +335,45 @@ describe('release-preflight probe behaviour (offline, curl stub)', () => {
 
 describe('release-preflight npm token diagnostics', () => {
   itUnless(sandboxed)(
-    'fails in release mode when npm rejects the token',
+    'ignores a stale bootstrap secret after verified exchange',
     async () => {
       const fixtures = makeFixtures({ whoamiStatus: 401 });
+      const result = await runPreflight(
+        {
+          PREFLIGHT_MODE: 'release',
+          ACTIONS_ID_TOKEN_REQUEST_URL: OIDC_URL,
+          NPM_TOKEN: 'expired',
+        },
+        fixtures
+      );
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('Allowed actions');
+      expect(existsSync(join(fixtures, 'outputs'))).toBe(false);
+      expect(readFileSync(join(fixtures, 'requests'), 'utf8')).not.toContain(
+        'whoami'
+      );
+    }
+  );
+  itUnless(sandboxed)(
+    'rejects copied release identity before credential probes',
+    async () => {
+      const fixtures = makeFixtures();
+      const result = await runPreflight(
+        {
+          PREFLIGHT_MODE: 'release',
+          GITHUB_REPOSITORY: 'owner/copy',
+          NPM_TOKEN: 'stub',
+        },
+        fixtures
+      );
+      expect(result.code).toBe(1);
+      expect(existsSync(join(fixtures, 'requests'))).toBe(false);
+    }
+  );
+  itUnless(sandboxed)(
+    'fails in release mode when npm rejects the token',
+    async () => {
+      const fixtures = makeFixtures({ exchangeStatus: 404, whoamiStatus: 401 });
       const { code, stdout } = await runPreflight(
         {
           PREFLIGHT_MODE: 'release',
@@ -456,6 +494,9 @@ describe('npm OIDC package exchange regression', () => {
       );
       expect(code).toBe(0);
       expect(stdout).toContain('bootstrap');
+      expect(readFileSync(join(fixtures, 'outputs'), 'utf8').trim()).toBe(
+        'bootstrap=true'
+      );
       expect(stdout).not.toContain(
         'npm OIDC identity and package mapping verified'
       );
@@ -467,14 +508,14 @@ describe('npm OIDC package exchange regression', () => {
       [
         'npm has no package @link-foundation/example-package-name yet',
         'Add an NPM_TOKEN repository secret',
-        'https://github.com/acme/widget/settings/secrets/actions',
-        'add a trusted publisher for acme/widget, workflow release.yml, at https://www.npmjs.com/package/@link-foundation/example-package-name/access',
+        'https://github.com/link-foundation/js-ai-driven-development-pipeline-template/settings/secrets/actions',
+        'add a trusted publisher for link-foundation/js-ai-driven-development-pipeline-template, workflow release.yml, at https://www.npmjs.com/package/@link-foundation/example-package-name/access',
       ],
     ],
     [
       200,
       [
-        'npm rejected the OIDC exchange for @link-foundation/example-package-name (404): add a trusted publisher for acme/widget',
+        'npm rejected the OIDC exchange for @link-foundation/example-package-name (404): add a trusted publisher for link-foundation/js-ai-driven-development-pipeline-template',
       ],
     ],
     ['000', ['the package lookup answered 000']],
@@ -488,7 +529,8 @@ describe('npm OIDC package exchange regression', () => {
             PREFLIGHT_MODE: 'release',
             ACTIONS_ID_TOKEN_REQUEST_URL: OIDC_URL,
             GITHUB_SERVER_URL: 'https://github.com',
-            GITHUB_REPOSITORY: 'acme/widget',
+            GITHUB_REPOSITORY:
+              'link-foundation/js-ai-driven-development-pipeline-template',
           },
           fixtures
         );
@@ -713,7 +755,10 @@ itUnless(sandboxed)(
       ['relase', 2],
       ['', 2],
     ]) {
-      const result = await runPreflight({ PREFLIGHT_MODE: mode }, '');
+      const result = await runPreflight(
+        { PREFLIGHT_MODE: mode },
+        makeFixtures()
+      );
       expect(result.code).toBe(expected);
       if (expected === 2) {
         expect(result.stdout).toBe('');

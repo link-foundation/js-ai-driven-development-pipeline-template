@@ -3,15 +3,13 @@ name: Security
 on:
   push:
     branches: [main]
-    paths: &inputs
+    paths:
       - '**.js'
       - '**.jsx'
-      - '**.mjs'
-      - '**.cjs'
+      - '**.[mc]js'
       - '**.ts'
       - '**.tsx'
-      - '**.mts'
-      - '**.cts'
+      - '**.[mc]ts'
       - '**.html'
       - '**.htm'
       - '**.vue'
@@ -28,8 +26,32 @@ on:
       - '.github/workflows/**'
       - '.github/codeql/**'
       - 'scripts/check-dependency-graph.sh'
+      - 'scripts/run-with-budget-warning.sh'
   pull_request:
-    paths: *inputs
+    paths:
+      - '**.js'
+      - '**.jsx'
+      - '**.[mc]js'
+      - '**.ts'
+      - '**.tsx'
+      - '**.[mc]ts'
+      - '**.html'
+      - '**.htm'
+      - '**.vue'
+      - '**.svelte'
+      - '**.es6'
+      - '**.es'
+      - '**.json'
+      - '**/.npmrc'
+      - '**.lock'
+      - '**/bun.lockb'
+      - '**/pnpm-lock.yaml'
+      - '**/action.yml'
+      - '**/action.yaml'
+      - '.github/workflows/**'
+      - '.github/codeql/**'
+      - 'scripts/check-dependency-graph.sh'
+      - 'scripts/run-with-budget-warning.sh'
     types: [opened, synchronize, reopened]
   schedule:
     - cron: '0 6 * * 1'
@@ -68,7 +90,7 @@ jobs:
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/security-scope.mjs
 
   codeql:
@@ -149,6 +171,7 @@ jobs:
       group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-dependency-graph
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     outputs:
+      state: ${{ steps.graph.outputs.state }}
       enabled: ${{ steps.graph.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7
@@ -244,6 +267,8 @@ jobs:
 
       - name: Fail the run when a required job was cancelled or failed
         env:
+          REQUIRED_SUCCESS_JOBS: scope
+          STATUS_POLICY: security
           NEEDS_JSON: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
           RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

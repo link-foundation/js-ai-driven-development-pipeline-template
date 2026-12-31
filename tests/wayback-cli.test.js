@@ -18,7 +18,7 @@ describe('Wayback CLI retries and failure reporting', () => {
           const output = join(root, 'output');
           writeFileSync(
             report,
-            '# Link Checker Report\n\n| Errors | 1 |\n\n## Errors per input\n\n* [404] https://example.com/\n'
+            '# Link Checker Report\n\n| Total | 1 |\n| Errors | 1 |\n\n## Errors per input\n\n* [404] https://example.com/\n'
           );
           const result = spawnSync(
             'node',

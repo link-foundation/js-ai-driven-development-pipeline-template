@@ -98,7 +98,7 @@ explain_npm_exchange_404() {
   status="${status##*"$NEWLINE"}"
   case "$status" in
     404)
-      bad "npm has no package ${name} yet, and npm configures trusted publishing only for published packages. Add an NPM_TOKEN repository secret (a granular token allowed to publish ${name}) at ${secrets} for the first release, then add a trusted publisher for ${repo}, workflow release.yml, at ${access} and delete the secret"
+      bad "npm has no package ${name} yet, and npm configures trusted publishing only for published packages. Add an NPM_TOKEN repository secret (a short-lived granular token with Bypass 2FA where required and write access limited to the scope of ${name}) at ${secrets} for the first release, then add a trusted publisher for ${repo}, workflow release.yml, at ${access} with Allowed actions → npm publish and delete the secret"
       ;;
     200)
       bad "npm rejected the OIDC exchange for ${name} (404): add a trusted publisher for ${repo}, workflow release.yml, at ${access}"
@@ -114,12 +114,12 @@ check_npm_oidc() {
   local package response status payload jwt separator='?'
   if [ -z "$request_token" ]; then
     bad 'npm OIDC request token is missing'
-    return
+    return 1
   fi
   package=$(node -e 'import("./scripts/js-paths.mjs").then(async p=>{const i=await import("./scripts/package-info.mjs");process.stdout.write(encodeURIComponent(i.readPackageInfo({jsRoot:p.parseJsRootConfig()}).name))}).catch(()=>process.exit(1))' 2>/dev/null)
   if [ -z "$package" ]; then
     bad 'npm OIDC package metadata could not be read'
-    return
+    return 1
   fi
   [[ "$oidc_url" == *'?'* ]] && separator='&'
   response=$(http -H "Authorization: Bearer $request_token" "${oidc_url}${separator}audience=npm%3Aregistry.npmjs.org")
@@ -127,12 +127,12 @@ check_npm_oidc() {
   payload="${response%"${NEWLINE}"*}"
   if [ "$status" != '200' ]; then
     unknown "npm OIDC JWT request answered ${status:-no status}; publishing remains unverified"
-    return
+    return 1
   fi
   jwt=$(printf '%s' "$payload" | json_string value)
   if [ -z "$jwt" ]; then
     bad 'npm OIDC JWT response is malformed'
-    return
+    return 1
   fi
   response=$(http -X POST -H "Authorization: Bearer $jwt" \
     "$NPM_REGISTRY/-/npm/v1/oidc/token/exchange/package/$package")
@@ -146,6 +146,7 @@ check_npm_oidc() {
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
           echo 'npm direct-publish authorization remains unverified. Confirm **Allowed actions → npm publish** in the package trusted publisher settings.' >> "$GITHUB_STEP_SUMMARY"
         fi
+        return 0
       else
         bad 'npm OIDC package exchange response is malformed'
       fi
@@ -164,6 +165,7 @@ check_npm_oidc() {
       unknown "npm OIDC package exchange answered ${status:-no status}; publishing remains unverified"
       ;;
   esac
+  return 1
 }
 
 check_npm() {
@@ -172,7 +174,9 @@ check_npm() {
 
   printf 'npm:\n'
   if [ -n "$oidc_url" ]; then
-    check_npm_oidc "$oidc_url"
+    if check_npm_oidc "$oidc_url"; then
+      return 0
+    fi
   elif [ -z "$token" ]; then
     unknown 'npm OIDC trusted publishing is not available (the job needs id-token: write)'
   fi
@@ -211,6 +215,7 @@ check_npm() {
           const login = String(process.argv[1] || "").toLowerCase();
           process.exit(maintainers.length === 0 || maintainers.includes(login) ? 0 : 1);
         ' "$login"; then
+        echo "bootstrap=true" >> "${GITHUB_OUTPUT:-/dev/null}"
         ok "npm accepted NPM_TOKEN (logged in as ${login})"
       else
         bad "npm accepted NPM_TOKEN, but account '${login}' is not a maintainer of this package -- the publish would fail"
@@ -235,8 +240,9 @@ check_npm() {
 # host and port as DOCKER_REGISTRY, no userinfo, and a path under
 # /v2/<image>/blobs/uploads/. Anything else is never sent the bearer token.
 safe_upload_url() {
-  node -e '
-    const [registry, image, location] = process.argv.slice(1);
+  printf '%s' "$2" | node -e '
+    const location = require("node:fs").readFileSync(0,"utf8");
+    const [registry, image] = process.argv.slice(1);
     try {
       if (!location || /[\s\x00-\x1f\x7f]/.test(location)) process.exit(1);
       const base = new URL(registry);
@@ -253,7 +259,7 @@ safe_upload_url() {
     } catch {
       process.exit(1);
     }
-  ' "$DOCKER_REGISTRY" "$1" "$2" 2>/dev/null
+  ' "$DOCKER_REGISTRY" "$1" 2>/dev/null
 }
 
 # Best-effort cancellation of the empty upload session. Its outcome is
@@ -411,7 +417,11 @@ append_summary() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
-check_npm
+if [ "$MODE" = release ] && [ -n "${GITHUB_REPOSITORY:-}" ] && ! node scripts/check-release-identity.mjs; then
+  bad 'Update package name, changesets and repository metadata before configuring a trusted publisher'
+else
+  check_npm
+fi
 check_docker_hub
 
 printf '\nRelease preflight: %d verified, %d failed, %d unknown\n' \

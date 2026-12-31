@@ -1,3 +1,4 @@
+import { greenBase } from './green-base.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -6,14 +7,14 @@ export function scanners(files) {
   const all =
     !files ||
     files.some((file) =>
-      /^\.github\/(workflows\/security\.yml|codeql\/)|^scripts\/(security-scope|check-codeql-results)\.mjs$/.test(
+      /^\.github\/(workflows\/security\.yml|codeql\/)|^scripts\/(security-scope|green-base|check-codeql-results)\.mjs$/.test(
         file
       )
     );
   const dependencies =
     all ||
     files.some((file) =>
-      /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|\.npmrc|[^/]*\.lock|bun\.lockb|pnpm-lock\.yaml)$|^scripts\/(npm-audit-report|check-deprecated-packages|check-dependency-graph)\.|^\.github\/workflows\/npm-lock-audit\.yml$/.test(
+      /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|\.npmrc|[^/]*\.lock|bun\.lockb|pnpm-lock\.yaml)$|^scripts\/(npm-audit-report|github-api|run-with-budget-warning|check-deprecated-packages|check-dependency-graph)\.|^\.github\/workflows\/npm-lock-audit\.yml$/.test(
         file
       )
     );
@@ -47,13 +48,12 @@ function changes() {
   try {
     let base = BASE;
     if (event === 'push') {
-      base = run(
-        'gh',
-        'api',
-        `repos/${repo}/actions/workflows/security.yml/runs?branch=main&event=push&status=success&per_page=1`,
-        '--jq',
-        '.workflow_runs[0].head_sha'
-      ).trim();
+      base = greenBase(
+        'security',
+        BASE,
+        run('git', 'rev-parse', 'HEAD').trim(),
+        repo
+      );
     } else if (event !== 'pull_request') {
       return null;
     }

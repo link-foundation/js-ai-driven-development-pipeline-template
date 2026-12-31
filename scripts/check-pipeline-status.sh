@@ -9,6 +9,7 @@ branch_name="${BRANCH_NAME:-main}"
 git_remote="${GIT_REMOTE:-origin}"
 # The base repository advertises refs/pull/N/head even for fork branches.
 head_ref="${HEAD_REF:-refs/heads/${branch_name}}"
+branch_name="${head_ref#refs/heads/}"
 verbose="${PIPELINE_STATUS_VERBOSE:-0}"
 
 trace() { [ "${verbose}" = "1" ] && echo "[pipeline-status] $*" >&2 || true; }
@@ -163,7 +164,7 @@ report_unacquired_jobs() {
   rm -f "${errors}"
   names="$(join_names "${names}")"
   [ -z "${names}" ] && return 0
-  echo "::error title=Hosted runner not acquired::${names}. GitHub could not provide a runner, so no code ran. rerun-unacquired.yml reruns them automatically (at most twice); otherwise use Re-run failed jobs."
+  echo "::error title=Hosted runner not acquired::${names}. GitHub could not provide a runner, so no code ran. rerun-unacquired.yml can retry the current run at most twice when acquisition is the only failure. Inspect other failures before any manual retry."
 }
 
 failed_lines="$(select_by_result not-success)"
@@ -174,6 +175,10 @@ cancelled="$(join_names "${cancelled_lines}")"
 echo "Failed jobs:    ${failed:-<none>}"
 echo "Cancelled jobs: ${cancelled:-<none>}"
 status=0
+if [[ -n "${STATUS_POLICY:-}" ]]; then
+  selected=$(node "$script_dir/required-jobs.mjs")
+  export REQUIRED_SUCCESS_JOBS="${REQUIRED_SUCCESS_JOBS:-} $selected"
+fi
 skipped="$(join_names "$(required_skips)")"
 if [ -n "${skipped}" ]; then
   echo "::error title=Required checks did not run::${skipped}"

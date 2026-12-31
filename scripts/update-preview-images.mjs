@@ -48,12 +48,12 @@ const VERBOSE =
 
 const VIEWPORT = { width: 1280, height: 800 };
 
-const LOCALES = [
-  { locale: 'en', contextLocale: 'en-US' },
-  { locale: 'ru', contextLocale: 'ru-RU' },
-];
-const THEMES = ['light', 'dark'];
-
+import {
+  LOCALES,
+  THEMES,
+  tile,
+  fallback as fallbackName,
+} from './preview-paths.mjs';
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
@@ -262,10 +262,7 @@ async function captureTile({ browser, locale, theme, contextLocale, url }) {
       verbose(`probe(${locale}/${theme}): ${JSON.stringify(probe)}`);
     }
 
-    const outFile = path.resolve(
-      screenshotsDir,
-      `example-app-${locale}-${theme}.png`
-    );
+    const outFile = path.resolve(screenshotsDir, tile(locale, theme));
     await mkdir(screenshotsDir, { recursive: true });
     await page.screenshot({
       path: outFile,
@@ -313,11 +310,8 @@ async function main() {
       }
     }
 
-    const fallback = path.resolve(screenshotsDir, 'example-app.png');
-    const fallbackSource = path.resolve(
-      screenshotsDir,
-      'example-app-en-light.png'
-    );
+    const fallback = path.resolve(screenshotsDir, fallbackName);
+    const fallbackSource = path.resolve(screenshotsDir, tile('en', 'light'));
     await copyFile(fallbackSource, fallback);
     await reportPng('fallback (en/light copy)', fallback);
   } finally {

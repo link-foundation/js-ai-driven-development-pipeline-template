@@ -8,6 +8,7 @@ import { describe, it, expect } from 'test-anywhere';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -109,9 +110,17 @@ function createFixture({ jsRoot = '.' } = {}) {
     `#!/usr/bin/env node
 const fs = require('node:fs');
 
-if(process.argv[3]?.includes('/releases/tags/')){
- console.log(JSON.stringify({id:123,tag_name:'v1.2.3',draft:false,prerelease:false}));
- process.exit(0);
+const endpoint = process.argv[3];
+if (endpoint?.includes('/commits/')) {
+  if (!endpoint.endsWith('/commits/refs/tags/' + process.env.EXPECTED_TAG)) {
+    throw new Error('Unexpected tag endpoint ' + endpoint);
+  }
+  fs.writeSync(1, process.env.PACKAGED_COMMIT);
+  process.exit(0);
+}
+if (endpoint?.includes('/releases/tags/')) {
+  fs.writeSync(1, JSON.stringify({ id: 123, tag_name: 'v1.2.3', draft: false, prerelease: false }));
+  process.exit(0);
 }
 const input = fs.readFileSync(0, 'utf8');
 
@@ -167,6 +176,8 @@ function runCreateRelease(root, mode, extraArgs = []) {
     {
       ...process.env,
       FAKE_GH_ARGS_FILE: argsFile,
+      PACKAGED_COMMIT: 'a'.repeat(40),
+      EXPECTED_TAG: existsSync(path.join(root, 'js')) ? 'js_v1.2.3' : 'v1.2.3',
       FAKE_GH_MODE: mode,
       FAKE_GH_PAYLOAD_FILE: payloadFile,
     },
@@ -202,6 +213,9 @@ function createSpawnRecorder(result) {
     calls,
     spawn(command, args, options) {
       calls.push({ args, command, options });
+      if (args[1].includes('/commits/')) {
+        return { status: 0, stdout: 'a'.repeat(40) };
+      }
       return result;
     },
   };
@@ -325,38 +339,6 @@ ${largeEntry}
 });
 
 describe('create-github-release.mjs', () => {
-  it('uses gh api and reports successful creation only for exit code 0', () => {
-    const payload = JSON.stringify({ tag_name: 'v1.2.3' });
-    const { calls, spawn } = createSpawnRecorder({
-      status: 0,
-      stderr: '',
-      stdout: JSON.stringify({ id: 123 }),
-    });
-
-    expect(createRelease({ payload, repository: 'owner/repo', spawn })).toEqual(
-      {
-        alreadyExists: false,
-      }
-    );
-    expect(calls).toEqual([
-      {
-        args: [
-          'api',
-          'repos/owner/repo/releases',
-          '-X',
-          'POST',
-          '--input',
-          '-',
-        ],
-        command: 'gh',
-        options: {
-          encoding: 'utf8',
-          input: payload,
-        },
-      },
-    ]);
-  });
-
   it('throws when gh api exits non-zero with an unexpected error', () => {
     const { spawn } = createSpawnRecorder({
       status: 1,
@@ -390,7 +372,7 @@ describe('create-github-release.mjs', () => {
           'success'
         );
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain('Creating GitHub release for v1.2.3');
         expect(result.stdout).toContain('Created GitHub release: v1.2.3');
         expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual([
@@ -402,6 +384,7 @@ describe('create-github-release.mjs', () => {
           '-',
         ]);
         expect(JSON.parse(readFileSync(payloadFile, 'utf8'))).toEqual({
+          target_commitish: 'a'.repeat(40),
           tag_name: 'v1.2.3',
           name: 'fixture-package 1.2.3',
           body: '### Patch Changes\n\n- Fix release creation',
@@ -420,11 +403,12 @@ describe('create-github-release.mjs', () => {
       try {
         const { payloadFile, result } = runCreateRelease(root, 'success');
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain(
           'Creating GitHub release for js_v1.2.3'
         );
         expect(JSON.parse(readFileSync(payloadFile, 'utf8'))).toEqual({
+          target_commitish: 'a'.repeat(40),
           tag_name: 'js_v1.2.3',
           name: '[JavaScript] 1.2.3',
           body: '### Patch Changes\n\n- Fix release creation',
@@ -462,7 +446,7 @@ describe('create-github-release.mjs', () => {
       try {
         const { result } = runCreateRelease(root, 'already_exists');
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain(
           'GitHub release already exists: v1.2.3. Skipping creation.'
         );
@@ -476,19 +460,22 @@ describe('create-github-release.mjs', () => {
 
 it('treats already_exists as an idempotent gh api result', () => {
   const spawn = (_, args) =>
-    args[1].endsWith('/tags/v1.2.3')
-      ? {
-          status: 0,
-          stdout: JSON.stringify({
-            id: 123,
-            tag_name: 'v1.2.3',
-            draft: false,
-            prerelease: false,
-          }),
-        }
-      : { status: 1, stderr: 'already_exists' };
+    args[1].includes('/commits/')
+      ? { status: 0, stdout: 'a'.repeat(40) }
+      : args[1].endsWith('/tags/v1.2.3')
+        ? {
+            status: 0,
+            stdout: JSON.stringify({
+              id: 123,
+              tag_name: 'v1.2.3',
+              draft: false,
+              prerelease: false,
+            }),
+          }
+        : { status: 1, stderr: 'already_exists' };
   expect(
     createRelease({
+      target: 'a'.repeat(40),
       payload: '{"tag_name":"v1.2.3"}',
       repository: 'owner/repo',
       spawn,
@@ -521,5 +508,81 @@ it('refuses staged collisions with publication guidance', () => {
       message = error.message;
     }
     expect(message).toContain('Verify and publish v1.2.3');
+  }
+});
+
+it('uses gh api and reports successful creation only for exit code 0', () => {
+  const payload = JSON.stringify({ tag_name: 'v1.2.3' });
+  const { calls, spawn } = createSpawnRecorder({
+    status: 0,
+    stderr: '',
+    stdout: JSON.stringify({ id: 123 }),
+  });
+
+  expect(
+    createRelease({
+      payload,
+      repository: 'owner/repo',
+      spawn,
+      target: 'a'.repeat(40),
+    })
+  ).toEqual({
+    alreadyExists: false,
+  });
+  expect(calls).toEqual([
+    {
+      args: ['api', 'repos/owner/repo/releases', '-X', 'POST', '--input', '-'],
+      command: 'gh',
+      options: {
+        encoding: 'utf8',
+        input: JSON.stringify({
+          tag_name: 'v1.2.3',
+          target_commitish: 'a'.repeat(40),
+        }),
+      },
+    },
+    {
+      args: [
+        'api',
+        'repos/owner/repo/commits/refs/tags/v1.2.3',
+        '--jq',
+        '.sha',
+      ],
+      command: 'gh',
+      options: { encoding: 'utf8' },
+    },
+  ]);
+});
+
+it('rejects a tag on a different commit after creation or collision', () => {
+  for (const duplicate of [true, false]) {
+    const spawn = (_, args, { input }) => {
+      if (input) {
+        expect(JSON.parse(input).target_commitish).toBe('a'.repeat(40));
+        return duplicate
+          ? { status: 1, stderr: 'already_exists' }
+          : { status: 0 };
+      }
+      if (args[1].includes('/commits/')) {
+        return { status: 0, stdout: 'b'.repeat(40) };
+      }
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          id: 42,
+          tag_name: 'v1.2.3',
+          draft: false,
+          prerelease: false,
+        }),
+      };
+    };
+    expect(() =>
+      createRelease({
+        payload: '{"tag_name":"v1.2.3"}',
+        repository: 'owner/repo',
+        target: 'a'.repeat(40),
+        spawn,
+      })
+    ).toThrow();
   }
 });

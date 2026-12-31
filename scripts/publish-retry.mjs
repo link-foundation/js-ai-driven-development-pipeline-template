@@ -95,6 +95,9 @@ export async function waitForVersionOnRegistry({
       found = await verify();
       lastError = null;
     } catch (error) {
+      if (error.nonRetryable) {
+        throw error;
+      }
       lastError = error;
       log(`Verification attempt ${attempt} errored: ${error.message}`);
     }
@@ -134,6 +137,15 @@ function shouldVerify({ success, error, output, log }) {
   if (success) {
     return true;
   }
+  if (
+    !error?.nonRetryable &&
+    /ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|premature close|E50[024]|connection reset|fetch failed/i.test(
+      [error?.code, error?.message, output].join(' ')
+    )
+  ) {
+    log('Publish response lost. Verifying without another write.');
+    return true;
+  }
   if (!isAlreadyPublishedError(output || error?.message || '')) {
     return false;
   }
@@ -155,7 +167,7 @@ function verificationOutcome(verified) {
     return { success: true, error: null };
   }
   const error = new Error(
-    'Package not found on npm after publish; verification polling exhausted'
+    'Package not found on npm after publish; verification polling exhausted, publication state unknown'
   );
   error.nonRetryable = true;
   error.verificationFailed = true;

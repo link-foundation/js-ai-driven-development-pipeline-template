@@ -153,6 +153,10 @@ itUnless(sandboxed, noPosixShell)(
         recursive: true,
       });
       copyFileSync('scripts/update-preview-images.mjs', script);
+      copyFileSync(
+        'scripts/preview-paths.mjs',
+        join(directory, 'scripts', 'preview-paths.mjs')
+      );
       for (const [name, symbol] of [
         ['browser-commander', 'makeBrowserCommander'],
         ['playwright', 'chromium'],

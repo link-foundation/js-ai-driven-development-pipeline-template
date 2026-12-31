@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
@@ -72,8 +72,15 @@ describe('changed-file lint warning scope', () => {
 describe('lint entry point', () => {
   it('fails a body-only edit that raises function complexity', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'lint-changed-files-'));
-    const git = (...args) =>
-      execFileSync('git', args, { cwd, encoding: 'utf8' });
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'core.autocrlf=false', ...args], {
+        cwd,
+        encoding: 'utf8',
+      });
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      return result.stdout;
+    };
     const pick = (body) => `export function pick(x) {\n${body}  return x;\n}\n`;
 
     try {

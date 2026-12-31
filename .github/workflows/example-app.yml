@@ -9,6 +9,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/update-preview-images.mjs'
+      - 'scripts/preview-paths.mjs'
+      - 'scripts/check-desktop-payload.sh'
       - 'scripts/setup-preview-gh.sh'
       - 'scripts/run-with-budget-warning.sh'
       - 'scripts/check-preview-tools.sh'
@@ -35,6 +37,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/update-preview-images.mjs'
+      - 'scripts/preview-paths.mjs'
+      - 'scripts/check-desktop-payload.sh'
       - 'scripts/setup-preview-gh.sh'
       - 'scripts/run-with-budget-warning.sh'
       - 'scripts/check-preview-tools.sh'
@@ -89,7 +93,7 @@ jobs:
           cache-dependency-path: examples/universal-app/package-lock.json
 
       - name: Install app dependencies
-        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
+        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund --engine-strict
 
       - name: Build app
         run: npm run example:web:build
@@ -214,7 +218,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install app dependencies
-        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
+        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund --engine-strict
 
       - name: Verify desktop compatibility APIs
         run: node --pending-deprecation --throw-deprecation scripts/check-desktop-compat.mjs
@@ -225,8 +229,7 @@ jobs:
           npm run example:desktop:package
           for attempt in {1..30}; do
             echo "Waiting for the packaged app (attempt ${attempt}/30)"
-            if [[ -d examples/universal-app/out ]] &&
-              [[ -n "$(find examples/universal-app/out -mindepth 1 -print -quit)" ]]; then
+            if bash scripts/check-desktop-payload.sh; then
               find examples/universal-app/out -maxdepth 2 -mindepth 1 -print
               exit 0
             fi
@@ -273,7 +276,7 @@ jobs:
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
 
       - name: Install app dependencies
-        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
+        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund --engine-strict
 
       - name: Add Android project
         run: npm --prefix examples/universal-app run mobile:android:add
@@ -310,7 +313,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install app dependencies
-        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
+        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund --engine-strict
 
       - name: Add iOS project
         run: npm --prefix examples/universal-app run mobile:ios:add
@@ -343,6 +346,10 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install pinned GitHub CLI
         run: bash scripts/run-with-budget-warning.sh 120 "Pinned GitHub CLI setup" bash scripts/setup-preview-gh.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^24.15.0'
+          package-manager-cache: false
       - name: Check preview container tools
         run: bash scripts/check-preview-tools.sh
 
@@ -390,11 +397,15 @@ jobs:
       - name: Install pinned GitHub CLI
         run: bash scripts/run-with-budget-warning.sh 120 "Pinned GitHub CLI setup" bash scripts/setup-preview-gh.sh
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^24.15.0'
+          package-manager-cache: false
       - name: Check preview container tools
         run: bash scripts/check-preview-tools.sh
 
       - name: Install example app dependencies
-        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund
+        run: bash scripts/run-with-budget-warning.sh 240 "Example app dependency install" npm ci --prefix examples/universal-app --no-audit --no-fund --engine-strict
 
       # Deliberately installed outside the lockfile: these tools are only used
       # by this preview-image job and both versions are pinned exactly.
@@ -540,6 +551,7 @@ jobs:
 
       - name: Fail the run when a required job was cancelled or failed
         env:
+          REQUIRED_SUCCESS_JOBS: web-build desktop-package preview-tools ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'pages-prerequisite pages-deploy preview-regen' || '' }} ${{ github.event_name == 'workflow_dispatch' && 'preview-regen' || '' }} ${{ github.event_name == 'workflow_dispatch' && vars.EXAMPLE_APP_ENABLE_ANDROID_BUILD == 'true' && 'android-build' || '' }} ${{ github.event_name == 'workflow_dispatch' && vars.EXAMPLE_APP_ENABLE_IOS_BUILD == 'true' && 'ios-build' || '' }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
           RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -13,7 +13,9 @@ describe('issue 287 workflow coverage', () => {
     it(`runs ${job} on manual dispatch with skipped change detection`, () => {
       const condition = release.jobs[job].if;
       assert.match(condition, /!cancelled\(\)/);
-      assert.match(condition, /github.event_name != 'pull_request'/);
+      if (job === 'test-compilation') {
+        assert.match(condition, /github.event_name != 'pull_request'/);
+      }
       // Evaluate the actual expression with the skipped dependency's empty outputs.
       const evaluate = (event, cancelled, outputs) => {
         const expression = condition
@@ -27,7 +29,10 @@ describe('issue 287 workflow coverage', () => {
       };
       assert.equal(evaluate('workflow_dispatch', false, {}), true);
       assert.equal(evaluate('workflow_dispatch', true, {}), false);
-      assert.equal(evaluate('pull_request', false, {}), false);
+      assert.equal(
+        evaluate('pull_request', false, {}),
+        job === 'check-file-line-limits'
+      );
       assert.equal(
         evaluate('pull_request', false, {
           'js-changed': 'true',
@@ -107,15 +112,15 @@ describe('issue 287 workflow coverage', () => {
           assert.ok(
             major < 7 ||
               major > 11 ||
-              (major === 11 && (minor > 0 || patch >= 4)),
+              (major === 11 && (minor > 0 || patch >= 25)),
             `${path}@${entry.version}`
           );
         }
         if (name === 'glob') {
           assert.ok(
             major < 9 ||
-              major > 14 ||
-              (major === 14 && (minor > 0 || patch >= 2)),
+              major > 15 ||
+              (major === 15 && (minor > 0 || patch >= 5)),
             `${path}@${entry.version}`
           );
         }

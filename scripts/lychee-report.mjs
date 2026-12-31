@@ -1,21 +1,30 @@
 /** Require a real summary before either fallback can turn failures green. */
 export function validateLycheeReport(
   content,
-  hasFailures,
-  checkerFailed = false
+  entries,
+  exit = process.env.LYCHEE_EXIT_CODE
 ) {
-  const heading = /^# (?:Link Checker Report|Summary)[ \t]*\r?$/m.test(content);
-  const errors =
-    /^\|[^|\r\n]*\bErrors[ \t]*\|[ \t]*\d+[ \t]*\|[ \t]*\r?$/m.test(content);
-  const reportedFailure =
-    /^\|[^|\r\n]*\b(?:Errors|Timeouts|Unknown)[ \t]*\|[ \t]*[1-9]\d*[ \t]*\|[ \t]*\r?$/m.test(
-      content
-    );
+  const counts = new Map();
+  for (const [, key, value] of content.matchAll(
+    /^\|[^|\r\n]*\b(Total|Errors|Timeouts|Unknown)[ \t]*\|[ \t]*(\d+)[ \t]*\|[ \t]*\r?$/gm
+  )) {
+    if (counts.has(key)) {
+      throw new Error('Duplicate Lychee count');
+    }
+    counts.set(key, Number(value));
+  }
+  const failures =
+    counts.get('Errors') +
+    (counts.get('Timeouts') ?? 0) +
+    (counts.get('Unknown') ?? 0);
+  const total = counts.get('Total');
   if (
-    !heading ||
-    !errors ||
-    Boolean(hasFailures) !== reportedFailure ||
-    (checkerFailed && !hasFailures)
+    !/^# (?:Link Checker Report|Summary)[ \t]*\r?$/m.test(content) ||
+    !Number.isSafeInteger(total) ||
+    total <= 0 ||
+    failures > total ||
+    entries !== failures ||
+    (exit !== undefined && exit !== (failures ? '2' : '0'))
   ) {
     throw new Error(
       'Lychee report is empty, malformed, or contains no evidence for the failed checker'
@@ -26,7 +35,8 @@ export function validateLycheeReport(
 export function extractErrorsSection(content, kind = 'Errors') {
   const lines = content.split('\n');
   const start = lines.findIndex(
-    (line) => /^#+\s+(Errors|Timeouts) per input\s*$/.exec(line)?.[1] === kind
+    (line) =>
+      /^#+\s+(Errors|Timeouts|Unknown) per input\s*$/.exec(line)?.[1] === kind
   );
   if (start === -1) {
     return kind === 'Errors' && !/^#+\s+[^\r\n]+ per input\s*$/m.test(content)

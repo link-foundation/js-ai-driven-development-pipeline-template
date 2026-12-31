@@ -18,7 +18,10 @@
  * configurable package root.
  */
 
-import { appendFileSync } from 'fs';
+import { execFileSync } from 'node:child_process';
+import { join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { appendFileSync, mkdtempSync, rmSync } from 'fs';
 import {
   checkNpmTarballSize,
   reportNpmTarballSizeError,
@@ -80,7 +83,7 @@ const RETRY_DELAY = 10000; // 10 seconds
 // IMPORTANT: command-stream's cd is a virtual command that calls process.chdir()
 const originalCwd = process.cwd();
 
-// Patterns that indicate publish failure in changeset output
+// Patterns that indicate publish failure in npm output
 // Guards against false positives in CI/CD output parsing.
 const FAILURE_PATTERNS = [
   'e413',
@@ -111,21 +114,6 @@ function detectPublishFailure(output) {
   return null;
 }
 
-/**
- * Verify that a package version is published on npm
- * @param {string} packageName
- * @param {string} version
- * @returns {Promise<boolean>}
- */
-function verifyPublished(packageName, version) {
-  return isPackageVersionPublished(packageName, version);
-}
-
-/**
- * Append to GitHub Actions output file
- * @param {string} key
- * @param {string} value
- */
 function setOutput(key, value) {
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
@@ -134,29 +122,33 @@ function setOutput(key, value) {
 }
 
 /**
- * Run changeset:publish command with output capture
+ * Publish the prepared tarball with output capture
  * @param {Function} shell
  * @param {string} jsRoot
  * @param {string} originalCwd
  * @returns {Promise<{result: object|null, error: Error|null}>}
  */
-async function runChangesetPublish(shell, jsRoot, originalCwd) {
+async function runTarballPublish(shell, jsRoot, originalCwd, archive) {
   try {
-    // Run changeset:publish from the js directory where package.json with this script exists
+    // Use the package directory for npm configuration
     // IMPORTANT: Use .run({ capture: true }) to capture output for failure detection
     // IMPORTANT: cd is a virtual command that calls process.chdir(), so we restore after
     if (needsCd({ jsRoot })) {
-      const result = await shell`cd ${jsRoot} && npm run changeset:publish`.run(
+      const result =
+        await shell`cd ${jsRoot} && npm publish ${archive} --access public --provenance --fetch-retries=0`.run(
+          {
+            capture: true,
+          }
+        );
+      process.chdir(originalCwd);
+      return { result, error: null };
+    }
+    const result =
+      await shell`npm publish ${archive} --access public --provenance --fetch-retries=0`.run(
         {
           capture: true,
         }
       );
-      process.chdir(originalCwd);
-      return { result, error: null };
-    }
-    const result = await shell`npm run changeset:publish`.run({
-      capture: true,
-    });
     return { result, error: null };
   } catch (error) {
     // Restore cwd on error before retry
@@ -183,7 +175,7 @@ function analyzePublishResult(publishResult, commandError) {
     : '';
 
   // command-stream mirrors captured output live; retain it for failure analysis.
-  // Check for failure patterns in output (most reliable for changeset)
+  // Check for failure patterns in output
   const failurePattern = detectPublishFailure(combinedOutput);
   if (failurePattern) {
     console.error(`Detected publish failure: "${failurePattern}"`);
@@ -192,7 +184,7 @@ function analyzePublishResult(publishResult, commandError) {
 
   // Check exit code (if available and non-zero)
   if (publishResult && publishResult.code !== 0) {
-    console.error(`Changeset exited with code ${publishResult.code}`);
+    console.error(`npm publish exited with code ${publishResult.code}`);
     return new Error(`Publish failed with exit code ${publishResult.code}`);
   }
 
@@ -207,11 +199,12 @@ function analyzePublishResult(publishResult, commandError) {
  * @param {string} originalCwd
  * @returns {Promise<{success: boolean, error: Error|null, output: string}>}
  */
-async function runPublishCommand(shell, jsRoot, originalCwd) {
-  const { result, error } = await runChangesetPublish(
+async function runPublishCommand(shell, jsRoot, originalCwd, archive) {
+  const { result, error } = await runTarballPublish(
     shell,
     jsRoot,
-    originalCwd
+    originalCwd,
+    archive
   );
   const analysisError = analyzePublishResult(result, error);
   const output = [
@@ -240,12 +233,17 @@ async function runPublishCommand(shell, jsRoot, originalCwd) {
 }
 
 async function main() {
+  const destination = mkdtempSync(join(tmpdir(), 'npm-release-'));
   try {
     if (process.env.GITHUB_SHA || shouldPull) {
       await prepareReleasePublication({ verifyRemote: shouldPull, jsRoot });
     }
 
     // Get current version
+    const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim();
+    setOutput('packaged_commit', commit);
     const { name: packageName, version: currentVersion } = readPackageInfo({
       jsRoot,
     });
@@ -256,10 +254,13 @@ async function main() {
     console.log(
       `Checking if version ${currentVersion} is already published...`
     );
-    const isAlreadyPublished = await isPackageVersionPublished(
-      packageName,
-      currentVersion
-    );
+    const pack = prepareTarball(packageName, currentVersion, destination);
+    const archive = join(destination, pack.filename);
+    const verify = () =>
+      isPackageVersionPublished(packageName, currentVersion, {
+        integrity: pack.integrity,
+      });
+    const isAlreadyPublished = await verify();
 
     if (isAlreadyPublished) {
       console.log(`Version ${currentVersion} is already published to npm`);
@@ -274,23 +275,9 @@ async function main() {
       `Version ${currentVersion} not found on npm, proceeding with publish...`
     );
 
-    try {
-      checkNpmTarballSize({ cwd: jsRoot || '.' });
-    } catch (error) {
-      reportNpmTarballSizeError(error);
-      throw error;
-    }
-
-    // Publish to npm using OIDC trusted publishing with retry logic
-    // Multi-layer failure detection guards against a publish command that
-    // reports success without actually publishing.
-    //
-    // The publish command is retried only when the publish itself failed.
-    // A verification miss is handled by bounded polling and never triggers a
-    // republish.
     const { success, error } = await publishWithRetry({
-      publish: () => runPublishCommand($, jsRoot, originalCwd),
-      verify: () => verifyPublished(packageName, currentVersion),
+      publish: () => runPublishCommand($, jsRoot, originalCwd, archive),
+      verify,
       maxRetries: MAX_RETRIES,
       retryDelay: RETRY_DELAY,
       sleepFn: sleep,
@@ -314,13 +301,37 @@ async function main() {
         )
       );
     }
-    process.exit(1);
+    process.exitCode = 1;
   } catch (error) {
     // Restore cwd on error
     process.chdir(originalCwd);
     console.error('Error:', error.message);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    rmSync(destination, { recursive: true, force: true });
   }
 }
 
 main();
+
+function prepareTarball(packageName, currentVersion, destination) {
+  let reports;
+  try {
+    reports = checkNpmTarballSize({ cwd: jsRoot || '.', destination });
+  } catch (error) {
+    reportNpmTarballSizeError(error);
+    throw error;
+  }
+  const [pack] = reports;
+  if (
+    reports.length !== 1 ||
+    pack.name !== packageName ||
+    pack.version !== currentVersion ||
+    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(pack.integrity) ||
+    basename(pack.filename) !== pack.filename ||
+    !pack.filename.endsWith('.tgz')
+  ) {
+    throw new Error('Invalid release tarball identity');
+  }
+  return pack;
+}

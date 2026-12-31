@@ -1,5 +1,44 @@
 import { runCommand, runStrict } from './run-command.mjs';
 
+import { previews } from './preview-paths.mjs';
+
+export async function previewAdvance(
+  base,
+  head,
+  runner = runCommand,
+  logger = console
+) {
+  if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha))) {
+    return false;
+  }
+  const ancestor = await runner(
+    'git',
+    ['merge-base', '--is-ancestor', base, head],
+    { logger }
+  );
+  if (ancestor.code !== 0) {
+    return false;
+  }
+  const diff = await runStrict(
+    'git',
+    ['diff', '--raw', '--no-renames', '-z', base, head, '--'],
+    { runner, logger }
+  );
+  const fields = diff.stdout.split('\0');
+  if (fields.pop() !== '' || !fields.length || fields.length % 2) {
+    return false;
+  }
+  for (let i = 0; i < fields.length; i += 2) {
+    if (
+      !/^:(?:000000|100644) 100644 [a-f0-9]+ [a-f0-9]+ [AM]$/.test(fields[i]) ||
+      !previews.has(fields[i + 1])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const DEFAULT_METADATA_PATHS = [
   'package.json',
   'package-lock.json',
@@ -66,7 +105,10 @@ export async function assertReleaseMetadataOnly({
   const actualParent = (
     await strict(['rev-parse', `${headRef}^`])
   ).stdout.trim();
-  if (actualParent !== parentSha) {
+  if (
+    actualParent !== parentSha &&
+    !(await previewAdvance(parentSha, actualParent, runner, logger))
+  ) {
     throw new Error(
       `Release commit parent ${actualParent} differs from validated parent ${parentSha}.`
     );
