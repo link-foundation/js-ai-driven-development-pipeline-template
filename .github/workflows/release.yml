@@ -399,7 +399,7 @@ jobs:
         # 29s each pass every per-test check. The suite budget below is
         # what bounds the whole run. On slower Intel fallback runners the
         # serial suite can exhaust it. Overlap independent files on macOS.
-        run: bash scripts/run-with-budget-warning.sh 200 "Bun test suite" bun test --timeout 30000 ${ runner.os == 'macOS' && '--parallel=2' || '' }
+        run: bash scripts/run-with-budget-warning.sh 200 "Bun test suite" bun test --timeout 30000 ${{ runner.os == 'macOS' && '--parallel=2' || '' }}
 
       - name: Setup Deno
         if: matrix.runtime == 'deno'
