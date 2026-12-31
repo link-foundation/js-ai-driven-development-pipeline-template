@@ -59,6 +59,17 @@ function getStepBudgetSeconds(source, jobName) {
 }
 
 describe('CI timeout policy', () => {
+  it('reserves most of the 280s Deno budget for tests on fallback runners', () => {
+    expect(
+      getStepBlock(releaseWorkflow, 'Prepare Deno test dependencies')
+    ).toContain(
+      '60 "Deno dependency preparation" deno test -A --parallel --no-run --frozen'
+    );
+    expect(getStepBlock(releaseWorkflow, 'Run tests (Deno)')).toContain(
+      '220 "Deno test suite" deno test -A --parallel'
+    );
+  });
+
   it('sets timeout-minutes for every release workflow job', () => {
     const expectedTimeouts = {
       'detect-changes': 5,

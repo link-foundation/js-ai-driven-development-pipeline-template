@@ -121,13 +121,13 @@ neither of which was involved in the original failure.
 
 ## Current budgets
 
-| Release workflow job         | Backstop    | Step budgets                                                                                                                 |
-| ---------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `test`                       | 15 min      | Shared project install 210s and artifact SDK install 100s. Node.js 300s, Bun 200s, or Deno preparation 180s plus suite 100s. |
-| `docker-build`               | 30 min      | Image build 20 min.                                                                                                          |
-| `docker-publish-config`      | 45 min      | npm availability wait 1800s.                                                                                                 |
-| `docker-publish-build`       | 30 min      | Image build and push 20 min, artifact SDK install 60s.                                                                       |
-| `release`, `instant-release` | 65 min each | Install 240s, npm setup 80s, npm publish 1800s, smoke test 600s.                                                             |
+| Release workflow job         | Backstop    | Step budgets                                                                                                                |
+| ---------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `test`                       | 15 min      | Shared project install 210s and artifact SDK install 100s. Node.js 300s, Bun 200s, or Deno preparation 60s plus suite 220s. |
+| `docker-build`               | 30 min      | Image build 20 min.                                                                                                         |
+| `docker-publish-config`      | 45 min      | npm availability wait 1800s.                                                                                                |
+| `docker-publish-build`       | 30 min      | Image build and push 20 min, artifact SDK install 60s.                                                                      |
+| `release`, `instant-release` | 65 min each | Install 240s, npm setup 80s, npm publish 1800s, smoke test 600s.                                                            |
 
 ## Reference
 

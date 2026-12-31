@@ -409,16 +409,18 @@ jobs:
 
       # Resolve Deno's own frozen module graph before the timed suite, as npm
       # ci does for the other runtimes. --no-run executes no test assertions,
-      # so the 100s suite budget below still measures every acceptance test.
+      # so the suite budget still measures every acceptance test. Preparation
+      # took 1–9s across the matrix. Reserve most of the shared 280s for
+      # process-heavy fixtures on slower Intel fallback runners.
       - name: Prepare Deno test dependencies
         if: matrix.runtime == 'deno'
         shell: bash
-        run: bash scripts/run-with-budget-warning.sh 180 "Deno dependency preparation" deno test -A --parallel --no-run --frozen
+        run: bash scripts/run-with-budget-warning.sh 60 "Deno dependency preparation" deno test -A --parallel --no-run --frozen
 
       - name: Run tests (Deno)
         if: matrix.runtime == 'deno'
         shell: bash
-        run: bash scripts/run-with-budget-warning.sh 100 "Deno test suite" deno test -A --parallel
+        run: bash scripts/run-with-budget-warning.sh 220 "Deno test suite" deno test -A --parallel
 
       - name: Save root npm cache
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && matrix.runtime == 'node' && steps.root-cache.outputs.hit != 'true'
