@@ -108,6 +108,7 @@ const unacquiredJobs = JSON.stringify({
     {
       name: 'test (macos-15, node)',
       conclusion: 'cancelled',
+      runner_id: 0,
       runner_name: '',
       annotations: [
         {
@@ -120,6 +121,7 @@ const unacquiredJobs = JSON.stringify({
     {
       name: 'test (macos-15, bun)',
       conclusion: 'failure',
+      runner_id: null,
       runner_name: null,
       annotations: [
         {
@@ -191,12 +193,14 @@ describe('pipeline status gate', () => {
         };
         const current = runGate({ codeql: { result: 'cancelled' } }, context);
         expect(current.status).toBe(1);
+        expect(current.stdout).toContain('refs/pull/7/head');
         git('update-ref', 'refs/pull/7/head', base);
         const superseded = runGate(
           { codeql: { result: 'cancelled' } },
           context
         );
         expect(superseded.status).toBe(0);
+        expect(superseded.stdout).toContain('refs/pull/7/head');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

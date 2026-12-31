@@ -38,7 +38,7 @@ classify() {
     fi
   elif printf '%s' "$response" | grep -Eqi 'rate limit|\(HTTP (429|5[0-9][0-9])\)|unexpected end of JSON input|connection reset|timed? out'; then
     echo retry
-  elif printf '%s' "$response" | grep -Eqi 'dependency graph (is|has been) (disabled|not enabled)'; then
+  elif [[ "$response" != *$'\n'* ]] && printf '%s' "$response" | grep -Eqi '^gh: (The )?dependency graph (is|has been) (disabled|not enabled)( for this repository)?\.? \(HTTP 403\)$'; then
     echo disabled
   elif printf '%s' "$response" | grep -Eq '\(HTTP 4[0-9][0-9]\)'; then
     echo unavailable
@@ -47,11 +47,14 @@ classify() {
   fi
 }
 
+diagnostic=$(mktemp)
+trap 'rm -f "$diagnostic"' EXIT
 state=unavailable
 response=""
 for attempt in $(seq 1 "$ATTEMPTS"); do
   status=0
-  response="$(gh api "repos/$REPO/dependency-graph/compare/$BASE...$HEAD" 2>&1)" || status=$?
+  response="$(gh api "repos/$REPO/dependency-graph/compare/$BASE...$HEAD" 2>"$diagnostic")" || status=$?
+  if [ "$status" != 0 ]; then response=$(cat "$diagnostic"); fi
   verdict="$(classify "$status" "$response")"
   debug "attempt $attempt/$ATTEMPTS: exit $status, verdict $verdict, answer: $response"
   if [ "$verdict" != retry ]; then

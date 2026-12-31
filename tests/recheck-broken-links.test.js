@@ -288,7 +288,7 @@ function writeReport(dir, entries) {
   const reportPath = path.join(dir, 'out.md');
   writeFileSync(
     reportPath,
-    `# Link Checker Report\n\n| Errors | ${entries.length} |\n\n## Errors per input\n\n${entries.join('\n')}\n`
+    `# Link Checker Report\n\n| Total | ${entries.length} |\n| Errors | ${entries.length} |\n\n## Errors per input\n\n${entries.join('\n')}\n`
   );
   return reportPath;
 }

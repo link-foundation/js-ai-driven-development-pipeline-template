@@ -76,6 +76,7 @@ export async function isPackageVersionPublished(
   version,
   {
     fetchFn = fetch,
+    integrity,
     registryUrl = getNpmRegistryFromEnv() || DEFAULT_NPM_REGISTRY_URL,
   } = {}
 ) {
@@ -104,6 +105,15 @@ export async function isPackageVersionPublished(
 
   const metadata = await response.json();
   assertVersionDocument(metadata, packageName, version);
+  if (
+    integrity !== undefined &&
+    (!integrity || metadata.dist?.integrity !== integrity)
+  ) {
+    throw Object.assign(
+      new Error('Missing or mismatched npm tarball integrity'),
+      { nonRetryable: true }
+    );
+  }
   return true;
 }
 

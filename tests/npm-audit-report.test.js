@@ -24,8 +24,20 @@ const advisory = (name, severity, ghsa, range = '<2.0.0') => ({
   range,
 });
 
+const metadata = (moderate = 0, low = 0, high = 0) => ({
+  dependencies: { total: 10 },
+  vulnerabilities: {
+    info: 0,
+    low,
+    moderate,
+    high,
+    critical: 0,
+    total: moderate + low + high,
+  },
+});
 const synthetic = JSON.stringify({
   auditReportVersion: 2,
+  metadata: metadata(1, 1, 1),
   vulnerabilities: {
     fixable: {
       name: 'fixable',
@@ -50,6 +62,7 @@ const synthetic = JSON.stringify({
 
 const withoutHigh = JSON.stringify({
   ...JSON.parse(synthetic),
+  metadata: metadata(1),
   vulnerabilities: {
     fixable: JSON.parse(synthetic).vulnerabilities.fixable,
   },
@@ -138,6 +151,7 @@ describe('npm audit report', () => {
     const stdout = JSON.stringify({
       auditReportVersion: 2,
       vulnerabilities: {},
+      metadata: metadata(),
     });
     const log = console.log;
     const lines = [];

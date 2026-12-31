@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import { itUnless, sandboxed } from './helpers/skip.js';
+import { itUnless, sandboxed, noPosixShell } from './helpers/skip.js';
 
 const scriptPath = fileURLToPath(
   new URL('../scripts/detect-code-changes.mjs', import.meta.url)
@@ -128,6 +128,34 @@ function runDetectCodeChanges(root, eventName, range = {}) {
   };
 }
 
+describe('test and metadata selection', () => {
+  for (const [file, flag, value] of [
+    [
+      'examples/universal-app/compat/temp-rimraf/index.cjs',
+      'test-input-changed',
+      true,
+    ],
+    [
+      'docs/case-studies/issue-3/original-format-release-notes.mjs',
+      'test-input-changed',
+      true,
+    ],
+    ['docs/case-studies/archive/example.mjs', 'test-input-changed', false],
+    ['.changeset/tidy.md', 'release-metadata-changed', true],
+    ['dev/log/review.md', 'release-metadata-changed', false],
+  ]) {
+    itUnless(sandboxed)(`selects ${file} in the merge diff`, () => {
+      const root = createChangeFixture(file, 'pull_request');
+      try {
+        const { outputs } = runDetectCodeChanges(root, 'pull_request');
+        expect(outputs).toContain(`${flag}=${value}`);
+        expect(outputs).toContain('any-code-changed=false');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+});
 describe('detect-code-changes CLI', () => {
   itUnless(sandboxed)(
     'detects code introduced by a real merge commit pushed to main',
@@ -365,6 +393,30 @@ function spawnGit(root, args) {
 }
 
 describe('detect-code-changes event ranges', () => {
+  itUnless(sandboxed, noPosixShell)(
+    'includes a failed code push before a docs-only push',
+    () => {
+      const { root, baseSha, codeSha, headSha } = createMultiCommitFixture();
+      try {
+        writeFileSync(
+          path.join(root, 'gh'),
+          `#!/bin/sh\necho '["${baseSha}"]'\n`,
+          { mode: 0o755 }
+        );
+        const { outputs, result } = runDetectCodeChanges(root, 'push', {
+          GITHUB_REPOSITORY: 'example/demo',
+          PATH: `${root}:${process.env.PATH}`,
+          GITHUB_BEFORE_SHA: codeSha,
+          GITHUB_AFTER_SHA: headSha,
+        });
+        expect(result.status).toBe(0);
+        expect(outputs).toContain('js-changed=true');
+        expect(outputs).toContain('docs-changed=true');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  );
   for (const before of ['event base', 'git object missing', 'new branch']) {
     itUnless(sandboxed)(
       `checks cumulative changes when the push has ${before}`,

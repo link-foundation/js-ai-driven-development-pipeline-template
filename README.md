@@ -142,14 +142,24 @@ The release workflow uses [Changesets](https://github.com/changesets/changesets)
 > create a package that does not exist yet (the first publish fails with
 > `E404`, because a trusted publisher can only be configured for an existing
 > package). To bootstrap, add a repository secret named `NPM_TOKEN` (a
-> granular/automation token with publish access). The release workflow passes
-> it as `NODE_AUTH_TOKEN` automatically. Once the package exists and OIDC
-> trusted publishing is configured on npmjs.com, the token becomes optional and
-> can be removed.
+> short-lived granular token limited to scope write access with Bypass 2FA where required). The release workflow passes
+> it as `NODE_AUTH_TOKEN` only after bootstrap verification. Configure the trusted
+> publisher for `release.yml` with **Allowed actions → npm publish** and remove
+> the secret. In a copy, first select an owned npm package and update the repository
+> URL and changeset targets. A 404 cannot establish namespace ownership.
 
 #### Manual Releases
 
-Two manual release modes are available via GitHub Actions:
+Open draft PRs for fast validation. Relevant drafts run Node on Linux. Mark the
+PR ready for review to run all nine combinations on the merge revision before
+merging. Require Pipeline Status in branch protection and keep drafts unmerged.
+Default-branch pushes run the full matrix. Manual retries retain the primary
+macOS image. Automated acquisition retries of portable tests use separate pinned
+Intel images on attempts two and three. Desktop builds retain their architecture.
+
+Manual runs default to validation. Choose a writer explicitly to release.
+
+- **Checks** runs the full matrix and lock audits without release credentials or writes.
 
 - **Instant release**: Immediately bump version and publish
 - **Changeset PR**: Create a PR with changeset for review

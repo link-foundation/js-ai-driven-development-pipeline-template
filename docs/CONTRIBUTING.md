@@ -119,7 +119,7 @@ Version and changeset guards compare the PR head with its merge base. CI passes
 `HEAD`. Fetch the base before running the guards. Missing refs, Git failures,
 and invalid package metadata fail validation.
 
-The changeset guard counts added fragments only. Exact file moves do not count
+The changeset guard validates edits as well as additions. Only new fragments count toward the required addition. Exact file moves do not count
 as new fragments; replacing a deleted fragment with different content does.
 Both paths of a move are checked when deciding whether code requires a fragment.
 Markdown, `docs/`, `examples/`,
@@ -319,7 +319,7 @@ use per-commit groups and other events use per-run groups. Writers retain the
 shared repository queue with cancellation disabled. Each default-branch push
 runs the full runtime matrix, and Pipeline Status requires explicit success for
 its required checks. Pull requests compare the tested synthetic merge with its
-first parent. Push change detection compares the full event range and uses the
+first parent. Push change detection widens the event range to the last successful push that is an ancestor of the event base. It preserves the full push if the API is unavailable and uses the
 tracked tree when that range is unavailable. The detector never narrows a run
 from earlier workflow results: a head SHA does not identify the tested merge.
 Git records are read with `--raw -z`, and a `.gitkeep` change is ignored only
@@ -331,12 +331,16 @@ PR generator's marker line.
 The lint job runs `node scripts/check-npm-tarball-size.mjs` on pull requests,
 including changes to `package.json`'s `files` list. Both release paths run the
 same gate inside `publish-to-npm.mjs`, immediately before publishing the prepared
-package. It uses `npm pack --dry-run --json`, including package lifecycle scripts,
+package. PR validation uses `npm pack --dry-run --json --foreground-scripts=false`, including package lifecycle scripts,
 and checks compressed `size` against a conservative 157 MiB (164,626,432 byte)
 project budget. This is not a promised npm registry limit: upload encoding and
 registry configuration can impose a different limit. Failure lists the ten
 largest unpacked file entries to help find what grew. Invalid or empty pack
-reports fail. No tarball is left on disk by the check.
+reports fail. Release jobs pack once to a temporary directory, publish that
+archive and require matching SHA-512 integrity on existing and post-upload
+registry reads. Lost responses trigger read-only verification. The GitHub tag
+must resolve to the packaged commit even if main has advanced. The only allowed
+intervening changes before versioning are regular generated preview images.
 
 Keep the main package small with a narrow `files` list. Ship large native binaries
 as separate packages for each supported `os`, `cpu` and, when needed, `libc`.

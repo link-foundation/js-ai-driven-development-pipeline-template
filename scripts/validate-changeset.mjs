@@ -4,20 +4,18 @@
  * Validate changeset for CI - ensures exactly one valid changeset is added by the PR
  *
  * Key behavior:
- * - Only checks changeset files ADDED by the current PR (not pre-existing ones)
+ * - Checks edits separately from the required addition
  * - Uses git diff to compare PR head against base branch
  * - Validates that the PR adds exactly one changeset with proper format
  * - Fails on unavailable comparisons; local scanning requires ALLOW_LOCAL_CHANGESET_SCAN=true
  */
 
 import { readFileSync, readdirSync, existsSync } from 'fs';
+import { parse } from 'yaml';
 import { join } from 'path';
 
 import { getChangesetDir, getJsRoot, parseJsRootConfig } from './js-paths.mjs';
-import {
-  getChangesetVersionTypeRegex,
-  readPackageInfo,
-} from './package-info.mjs';
+import { readPackageInfo } from './package-info.mjs';
 import { printUntrusted } from './github-actions-log.mjs';
 import {
   getPrComparison,
@@ -76,6 +74,7 @@ function getAddedChangesetFiles(changesetDir, jsRoot) {
       !path.endsWith('.md') && !ignored.some((dir) => path.startsWith(dir))
   );
   const changesetPrefix = `${changesetDir.replaceAll('\\', '/').replace(/^\.\//, '')}/`;
+  validateEdited(changes, changesetPrefix, jsRoot);
   const added = changes
     .filter(
       (change) =>
@@ -105,11 +104,19 @@ function validateChangesetFile(filePath, packageName) {
     const content = readFileSync(filePath, 'utf-8');
 
     // Check if changeset has a valid type (major, minor, or patch)
-    const versionTypeRegex = getChangesetVersionTypeRegex(packageName);
-    const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-    const versionTypeMatch = frontmatter?.[1].match(versionTypeRegex);
 
-    if (!versionTypeMatch) {
+    const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    const targets =
+      frontmatter &&
+      parse(frontmatter[1], {
+        uniqueKeys: true,
+        mapAsMap: true,
+        maxAliasCount: 0,
+      });
+    const bump =
+      targets instanceof Map && targets.size === 1 && targets.get(packageName);
+
+    if (!['patch', 'minor', 'major'].includes(bump)) {
       return {
         valid: false,
         error: `Changeset must specify a version type: major, minor, or patch\nExpected format:\n---\n'${packageName}': patch\n---\n\nYour description here`,
@@ -117,16 +124,10 @@ function validateChangesetFile(filePath, packageName) {
     }
 
     // Extract description (everything after the closing ---) and check it's not empty
-    const parts = content.split('---');
-    if (parts.length < 3) {
-      return {
-        valid: false,
-        error:
-          "Changeset must include a description of the changes (after the closing '---')",
-      };
-    }
-
-    const description = parts.slice(2).join('---').trim();
+    const description = content
+      .slice(frontmatter[0].length)
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+      .trim();
     if (!description) {
       return {
         valid: false,
@@ -136,7 +137,7 @@ function validateChangesetFile(filePath, packageName) {
 
     return {
       valid: true,
-      type: versionTypeMatch[1],
+      type: bump,
       description,
     };
   } catch (error) {
@@ -215,4 +216,24 @@ try {
     console.error('Stack trace:', error.stack);
   }
   process.exit(1);
+}
+
+function validateEdited(changes, changesetPrefix, jsRoot) {
+  for (const change of changes) {
+    if (
+      change.status !== 'A' &&
+      change.status !== 'D' &&
+      change.path.startsWith(changesetPrefix) &&
+      change.path.endsWith('.md') &&
+      change.path !== `${changesetPrefix}README.md`
+    ) {
+      const result = validateChangesetFile(
+        change.path,
+        readPackageInfo({ jsRoot }).name
+      );
+      if (!result.valid) {
+        throw new Error(result.error);
+      }
+    }
+  }
 }

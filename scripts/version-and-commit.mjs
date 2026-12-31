@@ -30,7 +30,7 @@ import { printUntrusted } from './github-actions-log.mjs';
 import { checkStagedFormatting } from './check-staged-formatting.mjs';
 import { runStrict } from './run-command.mjs';
 import { captureVersionTree, syncVersionLock } from './version-lock.mjs';
-import { stageReleaseMetadata } from './release-metadata.mjs';
+import { stageReleaseMetadata, previewAdvance } from './release-metadata.mjs';
 import { assertValidatedRelease } from './release-publication.mjs';
 
 // Import link-foundation libraries
@@ -186,7 +186,13 @@ async function main() {
     });
     const remoteHead = remoteHeadResult.stdout.trim();
 
-    if (localHead !== remoteHead) {
+    if (
+      localHead !== remoteHead &&
+      localHead === process.env.GITHUB_SHA &&
+      (await previewAdvance(localHead, remoteHead))
+    ) {
+      await runStrict('git', ['merge', '--ff-only', remoteHead]);
+    } else if (localHead !== remoteHead) {
       console.log(
         `Remote main has advanced (local: ${localHead}, remote: ${remoteHead})`
       );

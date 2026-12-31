@@ -104,3 +104,51 @@ describe('release metadata attestation', () => {
     }
   );
 });
+
+itUnless(sandboxed)(
+  'accepts only generated regular previews before a release',
+  async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'preview-parent-'));
+    try {
+      git(cwd, 'init', '-q');
+      git(cwd, 'config', 'user.email', 'test@example.com');
+      git(cwd, 'config', 'user.name', 'Test');
+      const commit = () => {
+        git(cwd, 'add', '-A');
+        git(cwd, 'commit', '-qm', 'fixture');
+        return git(cwd, 'rev-parse', 'HEAD');
+      };
+      writeFileSync(join(cwd, 'package.json'), '{}');
+      const parentSha = commit();
+      const folder = join(cwd, 'docs/screenshots/example-app');
+      mkdirSync(folder, { recursive: true });
+      const runner = (command, args, options) =>
+        runCommand(command, args, { ...options, cwd });
+      const { previewAdvance } =
+        await import('../scripts/release-metadata.mjs');
+      for (const suffix of [
+        '',
+        '-en-light',
+        '-en-dark',
+        '-ru-light',
+        '-ru-dark',
+      ]) {
+        writeFileSync(join(folder, `example-app${suffix}.png`), 'png');
+        if (!suffix) {
+          assert.ok(await previewAdvance(parentSha, commit(), runner));
+        }
+      }
+      const all = commit();
+      assert.ok(await previewAdvance(parentSha, all, runner));
+      writeFileSync(join(cwd, 'package.json'), '{"version":"1.0.1"}');
+      const version = commit();
+      assert.equal(
+        await assertReleaseMetadataOnly({ runner, parentSha }),
+        version
+      );
+      assert.equal(await previewAdvance(parentSha, version, runner), false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }
+);

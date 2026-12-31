@@ -36,6 +36,27 @@ describe('Dependabot changeset exemption', () => {
   );
 });
 
+for (const [label, content, status] of [
+  ['unknown package', fragment.replace('patch', "patch\n'unknown': minor"), 1],
+  [
+    'duplicate package',
+    fragment.replace('patch', "patch\n'fixture': major"),
+    1,
+  ],
+  ['comment only', fragment.replace('Fix fixture', '<!-- empty\n -->'), 1],
+  ['multiline', `${fragment}Second line\n`, 0],
+]) {
+  itUnless(sandboxed)(`validates edited changeset with ${label}`, () =>
+    fixture(
+      ({ write, commit, invoke }) => {
+        write('.changeset/existing.md', content);
+        commit();
+        expect(invoke('validate-changeset.mjs').status).toBe(status);
+      },
+      { existing: true }
+    )
+  );
+}
 function fixture(run, { root = '.', existing = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'pr-guard-'));
   const git = (...args) =>

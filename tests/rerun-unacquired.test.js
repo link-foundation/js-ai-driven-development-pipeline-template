@@ -14,6 +14,9 @@ import { githubApi, HttpError } from '../scripts/github-api.mjs';
 const REPO = 'owner/repo';
 const RUN = {
   id: 100,
+  run_number: 100,
+  created_at: '2026-12-29T20:44:46Z',
+  head_sha: 'abc',
   name: 'Checks and release',
   run_attempt: 1,
   conclusion: 'failure',
@@ -22,9 +25,12 @@ const RUN = {
   event: 'push',
 };
 
+let nextId = 1;
 const job = (name, conclusion, ran = true) => ({
   name,
   conclusion,
+  id: nextId++,
+  runner_id: ran ? 12 : 0,
   runner_name: ran ? 'GitHub Actions 12' : '',
   steps: ran ? [{ name: 'Set up job', conclusion }] : [],
 });
@@ -79,9 +85,16 @@ function runRoutes({
   latest = [{ id: 100 }],
 }) {
   return {
-    'GET /repos/owner/repo/actions/runs/100': current,
-    'GET /repos/owner/repo/actions/workflows/7/runs?branch=main&event=push&per_page=1':
-      { workflow_runs: latest },
+    'GET /repos/owner/repo/actions/runs/100': { ...RUN, ...current },
+    'GET /repos/owner/repo/actions/workflows/7/runs?branch=main&event=push&created=%3E%3D2026-12-29T20%3A44%3A46Z&per_page=100&page=1':
+      {
+        total_count: latest.length,
+        workflow_runs: latest.map((item) => ({
+          ...RUN,
+          run_number: item.id,
+          ...item,
+        })),
+      },
     'GET /repos/owner/repo/actions/runs/100/attempts/1/jobs?per_page=100&page=1':
       { total_count: jobs.length, jobs },
     [annotationRoute]: annotations,
@@ -140,6 +153,7 @@ describe('unacquired job detection', () => {
     ).toEqual({
       unacquired: ['test (macos-15, node)'],
       failed: ['build', 'slow'],
+      assignedTimeouts: [],
     });
   });
 
@@ -174,6 +188,7 @@ describe('rerun of runs that never got a runner', () => {
   it('does not retry an ordinary cancellation even alongside a shortage', async () => {
     const setup = {
       ...notAcquired,
+      id: nextId++,
       name: 'setup',
       runner_name: null,
       annotations: [],
@@ -182,6 +197,7 @@ describe('rerun of runs that never got a runner', () => {
     expect(classifyJobs([setup, gate])).toEqual({
       unacquired: [],
       failed: ['setup'],
+      assignedTimeouts: [],
     });
     for (const jobs of [
       [setup, gate],
@@ -277,6 +293,7 @@ describe('rerun of runs that never got a runner', () => {
     const run = { ...RUN, run_attempt: 2 };
     const routes = runRoutes({
       jobs: [notAcquired],
+      latest: [run],
       current: { status: 'completed', run_attempt: 2 },
     });
     routes[
@@ -395,4 +412,77 @@ it('blocks independent gate failures even alongside runner loss', () => {
       classifyJobs([notAcquired, { ...gate, ...independent }]).failed
     ).toEqual(['Pipeline Status']);
   }
+});
+
+describe('complete hosted runner evidence', () => {
+  it('blocks contradictory records and reports assigned timeouts separately', () => {
+    for (const fields of [
+      { runner_id: 42 },
+      { runner_name: undefined },
+      { steps: undefined },
+      { steps: null },
+    ]) {
+      assert.equal(isUnacquired({ ...notAcquired, ...fields }), false);
+    }
+    const assigned = {
+      ...notAcquired,
+      runner_id: 12,
+      runner_name: 'GitHub Actions 12',
+      runner_group_name: 'GitHub Actions',
+      annotations: [
+        {
+          annotation_level: 'failure',
+          message: 'The job has exceeded the maximum execution time of 30m0s',
+        },
+      ],
+    };
+    assert.deepEqual(classifyJobs([assigned]), {
+      assignedTimeouts: [assigned.name],
+      failed: [assigned.name],
+      unacquired: [],
+    });
+    assert.deepEqual(
+      classifyJobs([{ ...assigned, steps: [{}] }]).assignedTimeouts,
+      []
+    );
+  });
+  it('requires the unique highest workflow number in either listing order', async () => {
+    for (const [ids, expected] of [
+      [[], false],
+      [[99], false],
+      [[101], false],
+      [[99, 100], true],
+      [[100, 99], true],
+      [[100, 101], false],
+    ]) {
+      const { calls } = await decide(
+        runRoutes({ jobs: [notAcquired], latest: ids.map((id) => ({ id })) })
+      );
+      assert.equal(calls.includes(RERUN), expected);
+    }
+  });
+  it('rejects short, overfull, duplicate, missing and changing totals before replay', async () => {
+    const full = Array.from({ length: 100 }, () => job('test', 'success'));
+    for (const [count, jobs] of [
+      [2, [notAcquired]],
+      [0, [notAcquired]],
+      [2, [notAcquired, notAcquired]],
+      [undefined, full],
+      [101, full],
+    ]) {
+      const routes = runRoutes({ jobs });
+      const route = Object.keys(routes).find((key) => key.includes('/jobs?'));
+      routes[route].total_count = count;
+      routes[route.replace('page=100&page=1', 'page=100&page=2')] = {
+        jobs: [notAcquired],
+        total_count: 102,
+      };
+      const { calls, request } = api(routes);
+      await assert.rejects(
+        rerunUnacquired({ request, repository: REPO, run: RUN }),
+        /inconsistent|duplicate/
+      );
+      assert.ok(!calls.includes(RERUN));
+    }
+  });
 });

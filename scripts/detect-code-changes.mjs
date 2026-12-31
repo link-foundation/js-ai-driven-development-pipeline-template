@@ -38,6 +38,7 @@
 // Outputs (written to GITHUB_OUTPUT):
 //   js-changed, docs-changed, any-code-changed
 
+import { greenBase } from './green-base.mjs';
 import { execFileSync } from 'child_process';
 import { appendFileSync } from 'fs';
 import { resolve } from 'path';
@@ -252,7 +253,13 @@ function getChangedRecords() {
     }
   } else if (event === 'push') {
     if (isSha(before) && isSha(after)) {
-      range = [before, after];
+      const green = greenBase(
+        'release',
+        before,
+        after,
+        process.env.GITHUB_REPOSITORY
+      );
+      range = [green ?? before, after];
     }
   } else {
     range = ['HEAD^1', 'HEAD'];
@@ -325,6 +332,18 @@ function detectChanges() {
     getPackagePathPrefix()
   );
 
+  const testInputs = new Set([
+    'examples/universal-app/compat/temp-rimraf/index.cjs',
+    'docs/case-studies/issue-3/original-format-release-notes.mjs',
+  ]);
+  setOutput(
+    'test-input-changed',
+    String(packageChangedFiles.some((path) => testInputs.has(path)))
+  );
+  setOutput(
+    'release-metadata-changed',
+    String(packageChangedFiles.some((path) => path.startsWith('.changeset/')))
+  );
   const relevantChangedFiles = packageChangedFiles.filter(
     (file) => !ignoredPathPrefixes.some((prefix) => file.startsWith(prefix))
   );

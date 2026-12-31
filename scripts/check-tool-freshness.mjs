@@ -11,6 +11,11 @@ export function toolPins() {
     /\.ya?ml$/.test(name)
   )) {
     const workflow = readFileSync(`.github/workflows/${file}`, 'utf8');
+    for (const [, version] of workflow.matchAll(
+      /bun-version:\s*['"]?(\d+\.\d+\.\d+)/g
+    )) {
+      pins.push(['bun', version]);
+    }
     for (const line of workflow.split('\n')) {
       if (
         !/\b(?:npx|npm install)\s/.test(line) ||
@@ -30,6 +35,10 @@ export function toolPins() {
 
 const constraints = new Map([
   [
+    'browser-commander@0.8.1->0.37.2',
+    'Requires Node >=26.14 and Playwright >=1.65.2. Upgrade the pinned 1.59.1 preview image and CLI together.',
+  ],
+  [
     'playwright@1.59.1',
     'Matches the digest-pinned browser image in example-app.yml',
   ],
@@ -48,15 +57,21 @@ export async function compareTools(pins, fetchFn = fetch) {
         throw new Error(`HTTP ${response.status}`);
       }
       const data = await response.json();
-      if (data.name !== name || !data.version) {
+      if (
+        data.name !== name ||
+        typeof data.version !== 'string' ||
+        !/^\d+\.\d+\.\d+$/.test(data.version)
+      ) {
         throw new Error('Invalid registry metadata');
       }
       if (version !== data.version) {
+        const reason =
+          constraints.get(`${pin}->${data.version}`) ?? constraints.get(pin);
         results.push({
           pin,
           latest: data.version,
-          reason: constraints.get(pin),
-          status: constraints.has(pin) ? 'constrained' : 'drift',
+          reason,
+          status: reason ? 'constrained' : 'drift',
         });
       }
     } catch (error) {

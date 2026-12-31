@@ -14,7 +14,7 @@ function probe(answer, mode = '', recovery = false) {
       `#!/usr/bin/env bash
 printf 'call\\n' >> "$CALLS"
 if [[ "$RECOVERY" == 1 && -s "$CALLS" && $(wc -l < "$CALLS") -gt 1 ]]; then echo "[]"; exit 0; fi
-if [[ "$ANSWER" == enabled ]]; then echo "[]"; exit 0; fi
+if [[ "$ANSWER" == enabled ]]; then echo "[]"; echo diagnostic >&2; exit 0; fi
 if [[ "$ANSWER" == json:* ]]; then echo "\${ANSWER#json:}"; exit 0; fi
 printf '%s\\n' "$ANSWER" >&2
 exit 1
@@ -51,6 +51,13 @@ exit 1
   }
 }
 describe('dependency graph prerequisite', () => {
+  itShell('rejects an inconclusive 403', () => {
+    expect(
+      probe(
+        'gh: Cannot determine whether the dependency graph is disabled (HTTP 403)'
+      ).status
+    ).toBe(1);
+  });
   itShell(
     'allows enabled graphs and warns on a plain disabled response in PRs',
     () => {

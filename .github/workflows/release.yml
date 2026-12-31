@@ -5,7 +5,7 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   # Manual release support - consolidated here to work with npm trusted publishing
   # npm only allows ONE workflow file as trusted publisher, so all publishing
   # must go through this workflow (release.yml)
@@ -15,8 +15,9 @@ on:
         description: 'Manual release mode'
         required: true
         type: choice
-        default: 'instant'
+        default: 'checks'
         options:
+          - checks
           - instant
           - changeset-pr
       bump_type:
@@ -49,6 +50,9 @@ jobs:
   # === DETECT CHANGES - determines which jobs should run ===
   detect-changes:
     name: Detect Changes
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     # Typical run: ~6s. Cap at 5min so a hung detection step
     # surfaces quickly instead of stalling the whole pipeline.
@@ -58,6 +62,8 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     if: github.event_name != 'workflow_dispatch'
     outputs:
+      test-input-changed: ${{ steps.changes.outputs.test-input-changed }}
+      release-metadata-changed: ${{ steps.changes.outputs.release-metadata-changed }}
       js-changed: ${{ steps.changes.outputs.js-changed }}
       docs-changed: ${{ steps.changes.outputs.docs-changed }}
       any-code-changed: ${{ steps.changes.outputs.any-code-changed }}
@@ -70,6 +76,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_BEFORE_SHA: ${{ github.event.before }}
           GITHUB_AFTER_SHA: ${{ github.event.after }}
         run: node scripts/detect-code-changes.mjs
@@ -115,10 +122,7 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     needs: [detect-changes]
     if: |
-      !cancelled() &&
-      (github.event_name != 'pull_request' ||
-      needs.detect-changes.outputs.docs-changed == 'true' ||
-      needs.detect-changes.outputs.any-code-changed == 'true')
+      !cancelled()
     steps:
       - uses: actions/checkout@v7
         with:
@@ -163,7 +167,7 @@ jobs:
           RELEASE_PR_ACTOR: ${{ vars.RELEASE_PR_ACTOR }}
         run: node scripts/check-version.mjs
 
-  # === CHANGESET CHECK - only runs on PRs with code changes ===
+  # === CHANGESET CHECK - validate new and edited fragments ===
   # Docs-only PRs (./docs folder, markdown files) don't require changesets
   changeset-check:
     name: Check for Changesets
@@ -174,7 +178,7 @@ jobs:
       group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || (github.event_name == 'push' && github.sha) || github.run_id }}-changeset-check
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     needs: [detect-changes]
-    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.any-code-changed == 'true'
+    if: github.event_name == 'pull_request' && (needs.detect-changes.outputs.any-code-changed == 'true' || needs.detect-changes.outputs.release-metadata-changed == 'true')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -205,7 +209,7 @@ jobs:
         run: |
           # Run changeset validation script
           # This validates that exactly ONE changeset was ADDED by this PR
-          # Pre-existing changesets from other merged PRs are ignored
+          # Edited pending changesets are checked separately
           node scripts/validate-changeset.mjs
 
   # === LINT AND FORMAT CHECK ===
@@ -224,12 +228,9 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     needs: [detect-changes]
     if: |
-      !cancelled() &&
-      (
-        github.event_name != 'pull_request' ||
-        needs.detect-changes.outputs.docs-changed == 'true' ||
-        needs.detect-changes.outputs.any-code-changed == 'true'
-      )
+      !cancelled()
+    env:
+      FULL_LINT: ${{ github.event_name != 'pull_request' || needs.detect-changes.outputs.any-code-changed == 'true' || needs.detect-changes.outputs.docs-changed == 'true' || needs.detect-changes.outputs.release-metadata-changed == 'true' || needs.detect-changes.outputs.test-input-changed == 'true' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -253,16 +254,18 @@ jobs:
         run: bash scripts/run-with-budget-warning.sh 150 "Secretlint scan" npx --yes -p secretlint@15.3.0 node scripts/check-secrets.mjs
 
       - uses: ./.github/actions/root-cache
+        if: env.FULL_LINT == 'true'
         id: root-cache
 
       - name: Install dependencies
+        if: env.FULL_LINT == 'true'
         run: bash scripts/run-with-budget-warning.sh 210 "Project dependency install" npm ci
 
       # Exercise versioning without credentials, even if release-preflight fails.
       # Restore consumed changesets and metadata on success or failure so lint
       # checks the fresh merge rather than generated release files.
       - name: Dry-run release versioning (PR only)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.FULL_LINT == 'true'
         env:
           npm_config_offline: 'true'
           npm_config_ignore_scripts: 'true'
@@ -280,14 +283,17 @@ jobs:
         run: node scripts/check-npm-tarball-size.mjs
 
       - name: Run ESLint
+        if: env.FULL_LINT == 'true'
         env:
           LINT_ALL_WARNINGS: ${{ github.event_name != 'pull_request' && '1' || '0' }}
         run: npm run lint
 
       - name: Check formatting
+        if: env.FULL_LINT == 'true'
         run: npm run format:check
 
       - name: Check code duplication
+        if: env.FULL_LINT == 'true'
         run: npm run check:duplication
 
   # Test matrix: 3 runtimes (Node.js, Bun, Deno) x 3 OS (Ubuntu, macOS, Windows)
@@ -296,7 +302,7 @@ jobs:
   # Fast-fail: slow test matrix only runs after fast checks pass (hive-mind principle #5)
   test:
     name: Test runtimes
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && github.triggering_actor == 'github-actions[bot]' && (github.run_attempt == 2 && 'macos-15-intel' || github.run_attempt == 3 && 'macos-26-intel') || matrix.os }}
     # Typical run: <1min per runtime/OS on warm runners, with Windows
     # sometimes slower on cold starts. Each test step owns an explicit
     # budget below (see scripts/run-with-budget-warning.sh); this cap is
@@ -323,10 +329,12 @@ jobs:
       !cancelled() &&
       (
         github.event_name == 'push' ||
+        github.event.action == 'ready_for_review' ||
+        needs.detect-changes.outputs.test-input-changed == 'true' ||
         needs.detect-changes.outputs.any-code-changed == 'true' ||
         (
           github.event_name == 'workflow_dispatch' &&
-          github.event.inputs.release_mode == 'instant'
+          (github.event.inputs.release_mode == 'instant' || github.event.inputs.release_mode == 'checks')
         )
       ) &&
       (needs.changeset-check.result == 'success' || needs.changeset-check.result == 'skipped') &&
@@ -336,8 +344,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-        runtime: [node, bun, deno]
+        os: ${{ fromJSON(github.event.pull_request.draft && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15","windows-2025"]') }}
+        runtime: ${{ fromJSON(github.event.pull_request.draft && '["node"]' || '["node","bun","deno"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -380,7 +388,7 @@ jobs:
         if: matrix.runtime == 'bun'
         uses: ./.github/actions/setup-bun
         with:
-          bun-version: '1.x'
+          bun-version: '1.5.0'
 
       - name: Run tests (Bun)
         if: matrix.runtime == 'bun'
@@ -502,13 +510,16 @@ jobs:
 
   npm-audit:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'checks') ||
+      (github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant'))
+       (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'instant')))
     uses: ./.github/workflows/npm-lock-audit.yml
 
   release-preflight:
     name: Release Preflight
+    outputs:
+      bootstrap: ${{ steps.probe.outputs.bootstrap }}
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' ||
@@ -528,6 +539,7 @@ jobs:
           persist-credentials: false
 
       - name: Probe every release credential
+        id: probe
         env:
           PREFLIGHT_MODE: release
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -662,7 +674,7 @@ jobs:
         # publisher is configured, OIDC takes over and the token can be removed.
         # See issue #77.
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ needs.release-preflight.outputs.bootstrap == 'true' && secrets.NPM_TOKEN || '' }}
         run: bash scripts/run-with-budget-warning.sh 1800 "npm publish and registry verification" node scripts/publish-to-npm.mjs --should-pull
 
       - name: Smoke-test published npm package
@@ -675,6 +687,7 @@ jobs:
         if: steps.publish.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGED_COMMIT: ${{ steps.publish.outputs.packaged_commit }}
           PACKAGE_VERSION: ${{ steps.publish.outputs.published_version }}
           REPOSITORY: ${{ github.repository }}
         run: node scripts/create-github-release.mjs --release-version "$PACKAGE_VERSION" --repository "$REPOSITORY"
@@ -712,6 +725,8 @@ jobs:
       !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.release_mode == 'instant' &&
+      needs.test-compilation.result == 'success' &&
+      needs.check-file-line-limits.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       needs.npm-audit.result == 'success' &&
       needs.release-preflight.result == 'success' &&
@@ -783,7 +798,7 @@ jobs:
         # Optional NPM_TOKEN bootstrap fallback; OIDC trusted publishing is used
         # when the secret is unset. See the release job above for details (#77).
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ needs.release-preflight.outputs.bootstrap == 'true' && secrets.NPM_TOKEN || '' }}
         run: bash scripts/run-with-budget-warning.sh 1800 "npm publish and registry verification" node scripts/publish-to-npm.mjs
 
       - name: Smoke-test published npm package
@@ -796,6 +811,7 @@ jobs:
         if: steps.publish.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGED_COMMIT: ${{ steps.publish.outputs.packaged_commit }}
           PACKAGE_VERSION: ${{ steps.publish.outputs.published_version }}
           REPOSITORY: ${{ github.repository }}
         run: node scripts/create-github-release.mjs --release-version "$PACKAGE_VERSION" --repository "$REPOSITORY"
@@ -1004,11 +1020,13 @@ jobs:
   changeset-pr:
     name: Create Changeset PR
     # PR creation does not publish, but it must still pass the fast lint gate.
-    needs: [lint]
+    needs: [lint, test-compilation, check-file-line-limits]
     if: |
       !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
       github.event.inputs.release_mode == 'changeset-pr' &&
+      needs.test-compilation.result == 'success' &&
+      needs.check-file-line-limits.result == 'success' &&
       needs.lint.result == 'success'
     runs-on: ubuntu-24.04
     # PR creation only: install, create a changeset, format, and open a PR.
@@ -1137,6 +1155,9 @@ jobs:
       - name: Fail the run when a required job was cancelled or failed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          STATUS_POLICY: release
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          PR_ACTION: ${{ github.event.action }}
           REQUIRED_SUCCESS_JOBS: ${{ github.event_name == 'push' && 'detect-changes test-compilation check-file-line-limits lint test validate-docs npm-audit' || '' }}
           GH_TOKEN: ${{ github.token }}
           RUN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

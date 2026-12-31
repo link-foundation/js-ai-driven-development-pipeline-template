@@ -99,6 +99,11 @@ function getMultilineIfExpression(jobBlock) {
 
 function evaluateWorkflowIf(expression, context) {
   const javaScriptExpression = expression
+    .replaceAll('fromJSON(', 'JSON.parse(')
+    .replaceAll('github.event.pull_request.draft', 'context.draft')
+    .replaceAll('github.triggering_actor', 'context.actor')
+    .replaceAll('github.run_attempt', 'context.attempt')
+    .replaceAll('matrix.os', 'context.os')
     .replaceAll(
       "contains(needs.*.result, 'failure')",
       "Object.values(context.needs).some((job) => job.result === 'failure')"
@@ -587,11 +592,82 @@ function getManualReleaseContext({
   });
 
   context.cancelled = cancelled;
+  context.needs['test-compilation'].result = 'success';
+  context.needs['check-file-line-limits'].result = 'success';
   context.needs.lint.result = lintResult;
   context.needs.test = { result: testResult };
   return context;
 }
 describe('manual release quality gates', () => {
+  it('limits drafts and rotates only portable bot retries', () => {
+    const job = parse(readWorkflow('.github/workflows/release.yml')).jobs.test;
+    const value = (expression, ctx) =>
+      evaluateWorkflowIf(expression.slice(3, -2), ctx);
+    const { runtime, os } = job.strategy.matrix;
+    expect(value(os, { draft: true })).toEqual(['ubuntu-24.04']);
+    expect(value(runtime, { draft: true })).toEqual(['node']);
+    expect(value(runtime, { draft: false })).toEqual(['node', 'bun', 'deno']);
+    expect(value(os, { draft: false })).toEqual([
+      'ubuntu-24.04',
+      'macos-15',
+      'windows-2025',
+    ]);
+    for (const [attempt, label] of [
+      [1, 'macos-15'],
+      [2, 'macos-15-intel'],
+      [3, 'macos-26-intel'],
+    ]) {
+      const runner = (actor, platform = 'macos-15') =>
+        value(job['runs-on'], { attempt, actor, os: platform });
+      expect(runner('github-actions[bot]')).toBe(label);
+      expect(runner('human')).toBe('macos-15');
+      expect(runner('github-actions[bot]', 'windows-2025')).toBe(
+        'windows-2025'
+      );
+    }
+  });
+});
+describe('manual release selection', () => {
+  it('keeps manual checks read-only and runs the ready tier', () => {
+    const workflow = readWorkflow('.github/workflows/release.yml');
+    const config = parse(workflow);
+    expect(config.on.workflow_dispatch.inputs.release_mode.default).toBe(
+      'checks'
+    );
+    expect(config.on.pull_request.types).toContain('ready_for_review');
+    const context = getManualReleaseContext({ releaseMode: 'checks' });
+    for (const job of [
+      'test',
+      'npm-audit',
+      'release',
+      'instant-release',
+      'changeset-pr',
+      'release-preflight',
+    ]) {
+      expect(evaluateWorkflowIf(config.jobs[job].if, context)).toBe(
+        ['test', 'npm-audit'].includes(job)
+      );
+    }
+    const ready = createTestJobContext();
+    ready.github.event.action = 'ready_for_review';
+    expect(evaluateWorkflowIf(config.jobs.test.if, ready)).toBe(true);
+  });
+  for (const [mode, job] of [
+    ['instant', 'instant-release'],
+    ['changeset-pr', 'changeset-pr'],
+  ]) {
+    it(`requires both fast checks for ${mode}`, () => {
+      const expression = parse(readWorkflow('.github/workflows/release.yml'))
+        .jobs[job].if;
+      for (const fast of ['test-compilation', 'check-file-line-limits']) {
+        for (const result of ['skipped', 'failure', 'cancelled']) {
+          const context = getManualReleaseContext({ releaseMode: mode });
+          context.needs[fast].result = result;
+          expect(evaluateWorkflowIf(expression, context)).toBe(false);
+        }
+      }
+    });
+  }
   it('uses the release credential job only for trusted default-branch events', () => {
     const workflow = readWorkflow('.github/workflows/release.yml');
     const preflight = getMultilineIfExpression(
@@ -705,7 +781,9 @@ describe('manual changeset pull requests', () => {
     const changesetPrJob = getJobBlock(workflow, 'changeset-pr');
     const condition = getMultilineIfExpression(changesetPrJob);
 
-    expect(changesetPrJob).toContain('    needs: [lint]');
+    expect(changesetPrJob).toContain(
+      '    needs: [lint, test-compilation, check-file-line-limits]'
+    );
     expect(
       evaluateWorkflowIf(
         condition,
@@ -753,7 +831,9 @@ describe('npm publish token bootstrap', () => {
       const job = getJobBlock(workflow, jobName);
 
       expect(job).toContain('node scripts/publish-to-npm.mjs');
-      expect(job).toContain('NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}');
+      expect(job).toContain(
+        "NODE_AUTH_TOKEN: ${{ needs.release-preflight.outputs.bootstrap == 'true' && secrets.NPM_TOKEN || '' }}"
+      );
     });
   }
 });
