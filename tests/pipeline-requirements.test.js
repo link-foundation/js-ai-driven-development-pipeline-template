@@ -96,12 +96,12 @@ describe('complete pipeline requirements', () => {
     expect(source).toContain("'**.sh'");
     expect(source).toContain("'.husky/**'");
     expect(source).toContain('      - shellcheck');
-    expect(source).toContain('shellcheck-py==0.11.0.1');
+    expect(source).toContain('shellcheck-py==0.12.0.1');
     expect(source).toContain("git ls-files -z '*.sh' '.husky/*'");
     const { 'lint-staged': staged } = JSON.parse(read('package.json'));
     for (const pattern of ['*.sh', '.husky/*']) {
       expect(staged[pattern]).toEqual([
-        'pipx run --no-path-check --spec shellcheck-py==0.11.0.1 shellcheck',
+        'pipx run --no-path-check --spec shellcheck-py==0.12.0.1 shellcheck',
       ]);
     }
   });

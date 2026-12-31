@@ -35,11 +35,7 @@ export function toolPins() {
 
 const constraints = new Map([
   [
-    'browser-commander@0.8.1->0.37.2',
-    'Requires Node >=26.14 and Playwright >=1.65.2. Upgrade the pinned 1.59.1 preview image and CLI together.',
-  ],
-  [
-    'playwright@1.59.1',
+    'playwright@1.66.1',
     'Matches the digest-pinned browser image in example-app.yml',
   ],
 ]);

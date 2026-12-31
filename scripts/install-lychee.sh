@@ -10,9 +10,9 @@
 set -euo pipefail
 [ "${LYCHEE_INSTALL_DEBUG:-}" = 1 ] && set -x
 
-version="${LYCHEE_VERSION:?LYCHEE_VERSION is required, e.g. v0.24.2}"
+version="${LYCHEE_VERSION:?LYCHEE_VERSION is required, e.g. v0.25.0}"
 if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "::error title=lychee install::LYCHEE_VERSION must be a pinned release such as v0.24.2, got '$version'." >&2
+  echo "::error title=lychee install::LYCHEE_VERSION must be a pinned release such as v0.25.0, got '$version'." >&2
   exit 1
 fi
 install_dir="${1:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lychee/bin}"

@@ -6,7 +6,7 @@ import { Writable } from 'node:stream';
 import { BlobReader, ZipReader } from '@zip.js/zip.js';
 
 // Native adapter inventory: the SDK owns transfer/authentication/digests. Its
-// documented raw-download option avoids the deprecated internal ZIP reader.
+// documented raw-download option lets us require CRC and destination checks.
 // zip.js owns ZIP/Zip64 parsing, CRC validation and streamed decompression.
 export function entryTarget(root, filename) {
   const name = filename.replaceAll('\\', '/');

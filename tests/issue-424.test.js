@@ -120,22 +120,22 @@ describe('workflow decisions', () => {
     validate(partial + bullet);
     assert.equal(extractBrokenLinks(partial + bullet, true).urls.length, 1);
   });
-  it('limits browser constraints to the reviewed target and tracks Bun', async () => {
+  it('flags browser drift after the coordinated upgrade and tracks Bun', async () => {
     assert.ok(
       toolPins().some(
         ([name, version]) => name === 'bun' && version === '1.5.0'
       )
     );
     for (const [version, status] of [
-      ['0.37.2', 'constrained'],
+      ['0.37.2', undefined],
       ['0.38.0', 'drift'],
       ['invalid', 'lookup failed'],
     ]) {
       const [result] = await compareTools(
-        [['browser-commander', '0.8.1']],
+        [['browser-commander', '0.37.2']],
         () => globalThis.Response.json({ name: 'browser-commander', version })
       );
-      assert.equal(result.status, status);
+      assert.equal(result?.status, status);
     }
   });
   it('uses matching anchor-free scanner filters and strict preview installs', () => {
@@ -153,7 +153,7 @@ describe('workflow decisions', () => {
     for (const id of ['preview-tools', 'preview-regen']) {
       const { steps } = workflow('example-app').jobs[id];
       const setup = steps.findIndex(
-        (step) => step.with?.['node-version'] === '^24.15.0'
+        (step) => step.with?.['node-version'] === '26.15.1'
       );
       assert.ok(
         setup >= 0 &&

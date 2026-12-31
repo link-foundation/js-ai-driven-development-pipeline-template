@@ -8,7 +8,18 @@ updates:
       interval: weekly
   - package-ecosystem: npm
     directories:
-      ['/', '/examples/universal-app', '/.github/actions/artifact-transport']
+      [
+        '/',
+        '/examples/universal-app',
+        '/examples/universal-app/compat/temp-rimraf',
+        '/.github/actions/artifact-transport',
+      ]
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /examples/javascript-first
     cooldown:
       default-days: 7
     schedule:

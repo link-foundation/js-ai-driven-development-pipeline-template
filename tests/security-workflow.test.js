@@ -127,7 +127,7 @@ describe('security workflow', () => {
     );
     expect(audit).toContain('    timeout-minutes: 10');
     expect(audit).toContain('uses: actions/setup-node@v7');
-    expect(audit).toContain('node-version: 24');
+    expect(audit).toContain('node-version: 26.15.1');
     expect(audit).toContain('working-directory: ${{ matrix.directory }}');
     expect(audit).toContain(
       'node "$GITHUB_WORKSPACE/scripts/npm-audit-report.mjs"'

@@ -6,7 +6,7 @@ import path from 'node:path';
 export function artifactSearch(input) {
   const lines = input
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => line.trim().replaceAll('\\', '/'))
     .filter(Boolean);
   const include = lines.filter((line) => !line.startsWith('!'));
   const expand = (pattern) => [pattern, `${pattern.replace(/\/+$/, '')}/**/*`];

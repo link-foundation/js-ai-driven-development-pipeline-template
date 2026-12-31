@@ -72,7 +72,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -94,9 +94,9 @@ jobs:
       - name: Install pinned lychee with download retries
         run: bash scripts/run-with-budget-warning.sh 180 "Lychee install" bash scripts/install-lychee.sh
         env:
-          LYCHEE_VERSION: v0.24.2
-          LYCHEE_SHA256_X86_64: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
-          LYCHEE_SHA256_AARCH64: 91a7bd65685da41b90ccb9bc867a3d649a7818042dae04ff405e55a25bddee4c
+          LYCHEE_VERSION: v0.25.0
+          LYCHEE_SHA256_X86_64: 740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f
+          LYCHEE_SHA256_AARCH64: 1efac07014185d7e4b14e7f06348648694ecad6b52dcd0fe2478201773d70d8b
 
       - name: Check links with lychee
         id: lychee
@@ -223,14 +223,14 @@ jobs:
       contents: read
       checks: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
-          node-version: '24.x'
+          node-version: '26.15.1'
           package-manager-cache: false
 
       - name: Fail the run when a required job was cancelled or failed
