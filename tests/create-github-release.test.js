@@ -8,6 +8,7 @@ import { describe, it, expect } from 'test-anywhere';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -109,10 +110,17 @@ function createFixture({ jsRoot = '.' } = {}) {
     `#!/usr/bin/env node
 const fs = require('node:fs');
 
-if(process.argv[3]?.includes('/commits/')){console.log(process.env.PACKAGED_COMMIT);process.exit(0);}
-if(process.argv[3]?.includes('/releases/tags/')){
- console.log(JSON.stringify({id:123,tag_name:'v1.2.3',draft:false,prerelease:false}));
- process.exit(0);
+const endpoint = process.argv[3];
+if (endpoint?.includes('/commits/')) {
+  if (!endpoint.endsWith('/commits/refs/tags/' + process.env.EXPECTED_TAG)) {
+    throw new Error('Unexpected tag endpoint ' + endpoint);
+  }
+  fs.writeSync(1, process.env.PACKAGED_COMMIT);
+  process.exit(0);
+}
+if (endpoint?.includes('/releases/tags/')) {
+  fs.writeSync(1, JSON.stringify({ id: 123, tag_name: 'v1.2.3', draft: false, prerelease: false }));
+  process.exit(0);
 }
 const input = fs.readFileSync(0, 'utf8');
 
@@ -169,6 +177,7 @@ function runCreateRelease(root, mode, extraArgs = []) {
       ...process.env,
       FAKE_GH_ARGS_FILE: argsFile,
       PACKAGED_COMMIT: 'a'.repeat(40),
+      EXPECTED_TAG: existsSync(path.join(root, 'js')) ? 'js_v1.2.3' : 'v1.2.3',
       FAKE_GH_MODE: mode,
       FAKE_GH_PAYLOAD_FILE: payloadFile,
     },
@@ -363,7 +372,7 @@ describe('create-github-release.mjs', () => {
           'success'
         );
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain('Creating GitHub release for v1.2.3');
         expect(result.stdout).toContain('Created GitHub release: v1.2.3');
         expect(JSON.parse(readFileSync(argsFile, 'utf8'))).toEqual([
@@ -394,7 +403,7 @@ describe('create-github-release.mjs', () => {
       try {
         const { payloadFile, result } = runCreateRelease(root, 'success');
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain(
           'Creating GitHub release for js_v1.2.3'
         );
@@ -437,7 +446,7 @@ describe('create-github-release.mjs', () => {
       try {
         const { result } = runCreateRelease(root, 'already_exists');
 
-        expect(result.status).toBe(0);
+        expect(result.status).toBe(0, result.stderr);
         expect(result.stdout).toContain(
           'GitHub release already exists: v1.2.3. Skipping creation.'
         );
@@ -535,7 +544,7 @@ it('uses gh api and reports successful creation only for exit code 0', () => {
     {
       args: [
         'api',
-        'repos/owner/repo/commits/refs%2Ftags%2Fv1.2.3',
+        'repos/owner/repo/commits/refs/tags/v1.2.3',
         '--jq',
         '.sha',
       ],

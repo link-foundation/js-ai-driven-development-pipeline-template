@@ -288,6 +288,7 @@ describe('pipeline status gate and runner acquisition', () => {
         '::error title=Hosted runner not acquired::test (macos-15, node), test (macos-15, bun). GitHub could not provide a runner, so no code ran.'
       );
       expect(result.stdout).toContain('rerun-unacquired.yml');
+      expect(result.stdout).toContain('when acquisition is the only failure');
     }
   );
 

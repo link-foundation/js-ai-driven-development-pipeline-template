@@ -83,6 +83,8 @@ function runPreflight(env, fixtureDir) {
         // (notably node, which the script uses for JSON parsing) stays real.
         PATH: `${STUB_DIR}:${process.env.PATH}`,
         PREFLIGHT_FIXTURE_DIR: fixtureDir,
+        GITHUB_OUTPUT: join(fixtureDir, 'outputs'),
+        GITHUB_STEP_SUMMARY: join(fixtureDir, 'summary'),
         ACTIONS_ID_TOKEN_REQUEST_URL: '',
         ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'private-request-token',
         NPM_TOKEN: '',
@@ -346,6 +348,7 @@ describe('release-preflight npm token diagnostics', () => {
       );
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Allowed actions');
+      expect(existsSync(join(fixtures, 'outputs'))).toBe(false);
       expect(readFileSync(join(fixtures, 'requests'), 'utf8')).not.toContain(
         'whoami'
       );
@@ -491,6 +494,9 @@ describe('npm OIDC package exchange regression', () => {
       );
       expect(code).toBe(0);
       expect(stdout).toContain('bootstrap');
+      expect(readFileSync(join(fixtures, 'outputs'), 'utf8').trim()).toBe(
+        'bootstrap=true'
+      );
       expect(stdout).not.toContain(
         'npm OIDC identity and package mapping verified'
       );

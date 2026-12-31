@@ -164,7 +164,7 @@ report_unacquired_jobs() {
   rm -f "${errors}"
   names="$(join_names "${names}")"
   [ -z "${names}" ] && return 0
-  echo "::error title=Hosted runner not acquired::${names}. GitHub could not provide a runner, so no code ran. rerun-unacquired.yml reruns them automatically (at most twice); otherwise use Re-run failed jobs."
+  echo "::error title=Hosted runner not acquired::${names}. GitHub could not provide a runner, so no code ran. rerun-unacquired.yml can retry the current run at most twice when acquisition is the only failure. Inspect other failures before any manual retry."
 }
 
 failed_lines="$(select_by_result not-success)"

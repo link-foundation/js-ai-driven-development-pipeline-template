@@ -228,7 +228,9 @@ export function createRelease({
   }
   const data = JSON.parse(payload);
   const verifyTag = () => {
-    const ref = encodeURIComponent(`refs/tags/${data.tag_name}`);
+    // Keep path separators literal. Windows batch wrappers interpret %2 as
+    // a positional argument, so encoding the prefix can corrupt the ref.
+    const ref = `refs/tags/${encodeURIComponent(data.tag_name)}`;
     const result = spawn(
       'gh',
       ['api', `repos/${repository}/commits/${ref}`, '--jq', '.sha'],
