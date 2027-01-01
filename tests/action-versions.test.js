@@ -21,8 +21,8 @@ describe('action versions', () => {
     const refs = new Map();
     // Immutable revisions used by the reusable prerequisite and its caller.
     const pins = {
-      '3d3c42e5aac5ba805825da76410c181273ba90b1': 'v7',
-      '949feb2413d6458794dcd2491c4babbbce0c15c1': 'v7',
+      '3d3c42e5aac5ba805825da76410c181273ba90b1': 'v7.0.1',
+      '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce': 'v7.2.0',
     };
     for (const file of yamlFiles('.github')) {
       const text = readFileSync(file, 'utf8');
@@ -36,7 +36,7 @@ describe('action versions', () => {
       }
     }
 
-    expect(refs.get('actions/checkout')).toEqual(new Set(['v7']));
+    expect(refs.get('actions/checkout')).toEqual(new Set(['v7.0.1']));
     for (const [action, versions] of refs) {
       expect(`${action} ${[...versions].join(', ')}`).toBe(
         `${action} ${[...versions][0]}`

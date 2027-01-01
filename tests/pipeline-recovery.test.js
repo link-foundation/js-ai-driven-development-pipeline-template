@@ -85,12 +85,12 @@ it('keeps individual Actions updates and pins both audits', () => {
   const steps = parse(read('.github/workflows/workflows.yml')).jobs.zizmor
     .steps;
   const passes = steps.filter(
-    (x) => x.uses === 'zizmorcore/zizmor-action@v0.8.1'
+    (x) => x.uses === 'zizmorcore/zizmor-action@v0.10.0'
   );
   assert.equal(passes.length, 2);
   for (const [index, step] of passes.entries()) {
     assert.deepEqual(step.with, {
-      version: '1.30.1',
+      version: '1.34.0',
       inputs: '.',
       config: '.github/zizmor.yml',
       token: '${{ github.token }}',

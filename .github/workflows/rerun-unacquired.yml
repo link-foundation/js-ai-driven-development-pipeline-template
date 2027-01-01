@@ -43,14 +43,14 @@ jobs:
       contents: read
       checks: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
-          node-version: '24.x'
+          node-version: '26.15.1'
           package-manager-cache: false
 
       - name: Rerun the run when only runner acquisition failed

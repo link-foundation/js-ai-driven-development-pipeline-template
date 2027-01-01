@@ -28,7 +28,7 @@ describe('broken link workflow', () => {
     expect(install).toMatch(
       /run-with-budget-warning\.sh .* bash scripts\/install-lychee\.sh/
     );
-    expect(install).toContain('LYCHEE_VERSION: v0.24.2');
+    expect(install).toContain('LYCHEE_VERSION: v0.25.0');
     expect(workflow).not.toContain('uses: lycheeverse/lychee-action');
     expect(workflow.indexOf(install)).toBeLessThan(
       workflow.indexOf(getStepBlock('Check links with lychee'))

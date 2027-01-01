@@ -83,7 +83,7 @@ jobs:
       languages: ${{ steps.scope.outputs.languages }}
       dependencies: ${{ steps.scope.outputs.dependencies }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -113,12 +113,12 @@ jobs:
       matrix:
         language: ${{ fromJSON(needs.scope.outputs.languages) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@v4.39.7
         with:
           languages: ${{ matrix.language }}
           config-file: ./.github/codeql/codeql-config.yml
@@ -126,7 +126,7 @@ jobs:
           trap-caching: false
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
+        uses: github/codeql-action/autobuild@v4.39.7
 
       - name: Prepare interpreter logs
         run: mkdir "$RUNNER_TEMP/interpreter"
@@ -136,7 +136,7 @@ jobs:
         env:
           CODEQL_ACTION_EXTRA_OPTIONS: >-
             {"database":{"interpret-results":["--logdir=${{ runner.temp }}/interpreter"]}}
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@v4.39.7
         with:
           output: codeql-results
 
@@ -174,7 +174,7 @@ jobs:
       state: ${{ steps.graph.outputs.state }}
       enabled: ${{ steps.graph.outputs.enabled }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Check dependency graph availability
@@ -203,12 +203,12 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Review dependency changes
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@v5.0.1
         with:
           # Same level as the npm-audit gate; npm-audit annotates the lower
           # severities this accepts.
@@ -255,14 +255,14 @@ jobs:
       contents: read
       checks: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
-          node-version: '24.x'
+          node-version: '26.15.1'
           package-manager-cache: false
 
       - name: Fail the run when a required job was cancelled or failed

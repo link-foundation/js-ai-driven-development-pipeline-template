@@ -7,8 +7,7 @@
   "type": "module",
   "main": "electron/main.cjs",
   "allowScripts": {
-    "electron-winstaller@5.4.0": true,
-    "esbuild@0.25.12": true,
+    "electron-winstaller@5.4.4": true,
     "fsevents@2.3.3": true
   },
   "scripts": {
@@ -29,18 +28,18 @@
     "mobile:ios:build": "npm run build && cap sync ios && cap build ios"
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.4",
-    "@capacitor/core": "^7.4.4",
-    "@capacitor/ios": "^7.4.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.4.4",
-    "@vitejs/plugin-react": "^4.7.0",
-    "electron": "^43.4.0",
-    "electron-builder": "^26.15.3",
-    "vite": "^6.4.1"
+    "@capacitor/cli": "^9.2.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.6"
   },
   "build": {
     "appId": "foundation.link.template.example",
@@ -73,18 +72,17 @@
     "app-builder-lib": {
       "semver": "7.8.6"
     },
-    "cross-spawn": "^7.1.0",
-    "tar@^7": "^8.1.0",
     "@electron/rebuild": {
       "node-gyp": "13.2.0"
     },
-    "global-agent": "^4.1.3",
-    "@electron/asar": "4.3.1",
+    "global-agent": "^4.1.11",
+    "@electron/asar": "4.3.4",
     "temp": {
       "rimraf": "file:../../compat/temp-rimraf"
     },
-    "minimatch@>=7 <11.0.25": "^11.0.25",
-    "glob@>=9 <15.0.14": "15.0.14",
-    "tar": "^8.2.1"
+    "tar": "^8.2.4",
+    "electron-winstaller": "5.4.4",
+    "glob@>=9": "15.0.21",
+    "minimatch@>=7": "11.0.33"
   }
 }

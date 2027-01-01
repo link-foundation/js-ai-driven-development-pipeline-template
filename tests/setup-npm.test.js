@@ -28,6 +28,7 @@ function makeNpmMetadata(versions) {
 describe('setup-npm version requirements', () => {
   it('compares semantic versions numerically', () => {
     expect(compareVersions('11.10.0', '11.9.9')).toBe(1);
+    expect(compareVersions('12.0.0-rc.10', '12.0.0-rc.9')).toBe(1);
     expect(compareVersions('11.5.1', '11.5.1')).toBe(0);
     expect(compareVersions('11.5.0', '11.5.1')).toBe(-1);
   });
@@ -41,25 +42,26 @@ describe('setup-npm version requirements', () => {
 
   it(`requires Node.js ${NODE_MIN_VERSION} or later`, () => {
     expect(isSupportedNodeVersion('v22.13.1')).toBe(false);
-    expect(isSupportedNodeVersion('v22.14.0')).toBe(true);
-    expect(isSupportedNodeVersion('v24.0.0')).toBe(true);
+    expect(isSupportedNodeVersion('v26.15.1')).toBe(true);
+    expect(isSupportedNodeVersion('v26.16.0')).toBe(true);
   });
 
-  it('selects the latest npm 11 tarball that satisfies trusted publishing', () => {
+  it('selects the latest npm 12 tarball that satisfies trusted publishing', () => {
     const release = selectLatestSupportedNpmRelease(
       makeNpmMetadata([
         '11.4.2',
         '11.5.0',
         '11.5.1',
-        '11.6.0-beta.0',
-        '11.10.0',
+        '12.6.0-beta.0',
+        '12.2.3',
         '12.0.0',
+        '13.0.0',
       ])
     );
 
     expect(release).toEqual({
-      version: '11.10.0',
-      tarballUrl: 'https://registry.npmjs.org/npm/-/npm-11.10.0.tgz',
+      version: '12.2.3',
+      tarballUrl: 'https://registry.npmjs.org/npm/-/npm-12.2.3.tgz',
     });
   });
 });

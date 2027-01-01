@@ -2,14 +2,14 @@
 
 This action keeps the official `@actions/artifact` client for authentication,
 immutable artifact IDs, digests and transport. Scoped npm overrides pin the
-SDK's original `unzip-stream` 0.3.4 and replace `archiver-utils`' deprecated
-glob 10.5.0 with glob 15.0.14, which preserves the only API it uses,
+SDK reader `unzip-stream` at 0.4.0 and replace `archiver-utils`' deprecated
+glob 10.5.0 with glob 15.0.21, which preserves the only API it uses,
 `glob.sync`.
 
 Downloads use the SDK's documented `skipDecompress` option and pass the digest
 recorded at upload time as `expectedHash`, so the SDK still verifies every
-downloaded archive. `zip.js` 2.24.0 then extracts it. The SDK's own reader,
-unzip-stream, constructs deprecated `Buffer` instances; zip.js has no runtime
+downloaded archive. `zip.js` 2.33.0 then extracts it. The SDK's own reader,
+unzip-stream 0.4.0, fixes the Buffer deprecation but does not check entry CRCs. zip.js has no runtime
 dependencies and supports ZIP64 and streamed decompression.
 
 ## Adapter inventory
@@ -38,8 +38,8 @@ downloads bytes and a Pages tar file through GitHub. Deprecations fail these
 checks instead of being suppressed.
 
 Remove the glob override when its consumer ships a maintained compatible
-dependency. Remove the extraction adapter and reader pin when the official SDK
-provides a reader without runtime deprecations. Keep the local and hosted
+dependency. Remove the reader pin when the SDK adopts 0.4.0. Retire the extraction adapter when the SDK
+provides CRC validation and equivalent path protections. Keep the local and hosted
 assertions when updating versions. All three npm locks are audited on every PR
 and on the weekly security schedule.
 

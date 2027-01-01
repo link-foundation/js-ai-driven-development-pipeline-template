@@ -50,7 +50,7 @@ describe('issue 299 workflow regressions', () => {
   it('runs the pinned ShellCheck in a venv over scripts and hooks', () => {
     const command = workflow('workflows').jobs.shellcheck.steps.at(-1).run;
     assert.match(command, /python3 -m venv/);
-    assert.match(command, /shellcheck-py==0\.11\.0\.1/);
+    assert.match(command, /shellcheck-py==0\.12\.0\.1/);
     assert.match(command, /git ls-files -z '\*\.sh' '\.husky\/\*'/);
     assert.match(
       command,
@@ -87,7 +87,7 @@ describe('issue 299 workflow regressions', () => {
   it('runs the pinned Secretlint CLI and checks tarball size on PRs', () => {
     const steps = workflow('release').jobs.lint.steps;
     const scan = steps.find((step) => step.name === 'Check for secrets');
-    assert.match(scan.run, /secretlint@15\.3\.0/);
+    assert.match(scan.run, /secretlint@15\.5\.0/);
     assert.doesNotMatch(scan.run, /secretlint-rule-preset-recommend@/);
     assert.match(scan.run, /node scripts\/check-secrets.mjs/);
     const gate = steps.find(
@@ -202,12 +202,12 @@ it('distinguishes scheduled npm tool drift, constraints and lookup failures', as
     await import('../scripts/check-tool-freshness.mjs');
   const pins = Object.fromEntries(toolPins());
   assert.equal(pins.prettier, '3.10.3');
-  assert.equal(pins.secretlint, '15.3.0');
+  assert.equal(pins.secretlint, '15.5.0');
   const results = await compareTools(
     [
       ['a', '1'],
       ['b', '1'],
-      ['playwright', '1.59.1'],
+      ['playwright', '1.66.1'],
     ],
     (url) => {
       if (url.includes('/b/')) {

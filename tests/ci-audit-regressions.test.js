@@ -22,6 +22,26 @@ const roots = [
   '.github/actions/artifact-transport',
 ];
 
+it('keeps the shared glob and minimatch releases aligned across locks', () => {
+  const [root, app, action] = roots.map(
+    (dir) => JSON.parse(readText(`${dir}/package-lock.json`)).packages
+  );
+  const deno = JSON.parse(readText('deno.lock')).npm;
+  // Nested consumers that require minimatch 3 or 5 keep their own copies.
+  const matcher = root['node_modules/minimatch'];
+  for (const packages of [app, action]) {
+    assert.equal(packages['node_modules/minimatch'].version, matcher.version);
+  }
+  assert.equal(
+    deno[`minimatch@${matcher.version}`]?.integrity,
+    matcher.integrity
+  );
+  assert.equal(
+    app['node_modules/glob'].version,
+    action['node_modules/glob'].version
+  );
+});
+
 describe('CI audit regressions', () => {
   for (const root of roots) {
     it(`records a decision for every dependency install script in ${root}`, () => {

@@ -85,7 +85,7 @@ function runCase({ canonicalOk, mirrorOk }) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      BUILDKIT_IMAGE: 'moby/buildkit:buildx-stable-1',
+      BUILDKIT_IMAGE: 'moby/buildkit:v0.35.2',
       REGISTRY_MIRROR: 'mirror.gcr.io',
       VERBOSE: 'false',
       PREPULL_ATTEMPTS: '2',
@@ -118,7 +118,7 @@ describe('setup-buildx-resilient pre-pull script', () => {
       const result = runCase({ canonicalOk: true, mirrorOk: false });
 
       expect(result.status).toBe(0);
-      expect(result.pulled).toContain('moby/buildkit:buildx-stable-1');
+      expect(result.pulled).toContain('moby/buildkit:v0.35.2');
       expect(result.calls).not.toContain('mirror.gcr.io');
       expect(result.tagged.trim()).toBe('');
     }
@@ -130,11 +130,9 @@ describe('setup-buildx-resilient pre-pull script', () => {
       const result = runCase({ canonicalOk: false, mirrorOk: true });
 
       expect(result.status).toBe(0);
-      expect(result.pulled).toContain(
-        'mirror.gcr.io/moby/buildkit:buildx-stable-1'
-      );
+      expect(result.pulled).toContain('mirror.gcr.io/moby/buildkit:v0.35.2');
       expect(result.tagged).toContain(
-        'tag mirror.gcr.io/moby/buildkit:buildx-stable-1 moby/buildkit:buildx-stable-1'
+        'tag mirror.gcr.io/moby/buildkit:v0.35.2 moby/buildkit:v0.35.2'
       );
     }
   );
