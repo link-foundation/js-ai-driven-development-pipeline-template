@@ -21,7 +21,7 @@
 | @azure/logger | 1.4.0 | 1.4.0 | 1.4.0 | — |
 | @azure/storage-blob | 12.34.0 | 12.34.0 | 12.34.0 | — |
 | @azure/storage-common | 12.5.0 | 12.5.0 | 12.5.0 | — |
-| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.14 | 1.1.14 | — |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.15 | 1.1.15 | — |
 | @nodable/entities | 3.1.0 | 3.1.0 | 3.1.0 | — |
 | @octokit/auth-token | 6.0.0 | 6.0.0 | 6.0.0 | — |
 | @octokit/core | 7.0.8 | 7.0.8 | 7.0.8 | — |
@@ -39,7 +39,7 @@
 | @protobuf-ts/runtime-rpc | 2.11.1 | 2.11.1 | 2.11.1 | — |
 | @types/node | 25.9.9 | 26.6.12 | 25.9.13 | apache-arrow ^25.2.0 |
 | @typespec/ts-http-runtime | 0.3.9 | 0.3.11 | 0.3.11 | — |
-| @zip.js/zip.js | 2.24.0 | 2.32.0 | 2.32.0 | — |
+| @zip.js/zip.js | 2.24.0 | 2.33.0 | 2.33.0 | — |
 | abort-controller | 3.0.0 | 3.0.0 | 3.0.0 | — |
 | agent-base | 7.1.4 | 9.0.1 | 7.1.4 | http-proxy-agent ^7.1.0, https-proxy-agent ^7.1.2 |
 | anynum | 1.0.1 | 1.0.1 | 1.0.1 | — |
@@ -105,7 +105,7 @@
 | get-intrinsic | 1.3.0 | 1.3.2 | removed | — |
 | get-proto | 1.0.1 | 1.0.1 | removed | — |
 | get-symbol-description | 1.1.0 | 1.1.0 | removed | — |
-| glob | 15.0.14 | 15.0.20 | 15.0.20 | — |
+| glob | 15.0.14 | 15.0.21 | 15.0.21 | — |
 | glob-parent | 6.0.2 | 7.0.0 | 7.0.0 | — |
 | globalthis | 1.0.4 | 1.0.4 | removed | — |
 | gopd | 1.2.0 | 1.2.0 | removed | — |
@@ -153,7 +153,7 @@
 | lazystream | 1.0.1 | 1.0.1 | 1.0.1 | — |
 | lodash | 4.18.1 | 4.18.1 | 4.18.1 | — |
 | math-intrinsics | 1.1.0 | 1.1.0 | removed | — |
-| minimatch | 11.0.31, 5.1.9 | 11.0.31 | 11.0.31, 5.1.9 | glob ^11.0.31, glob-parent 10.2.6, readdir-glob ^5.1.0 |
+| minimatch | 11.0.31, 5.1.9 | 11.0.33 | 11.0.33, 5.1.9 | glob ^11.0.33, glob-parent 10.2.6, readdir-glob ^5.1.0 |
 | minimist | 1.2.8 | 1.2.8 | removed | — |
 | mkdirp | 0.5.6 | 3.0.1 | removed | — |
 | ms | 2.1.3 | 2.1.3 | 2.1.3 | — |

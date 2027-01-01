@@ -1,6 +1,6 @@
 # Dependency review for issue 426 and PR 427
 
-Snapshot taken 2026-12-31 against f9bf9e0. The issue has one CI status comment and no sub-issues. The draft had no reviews, inline comments or conversation requests at intake.
+Snapshot taken 2026-12-31 against f9bf9e0. Rechecked npm releases and workflow pins on 2027-01-01. The issue has one CI status comment and no sub-issues. The draft had no reviews, inline comments or conversation requests at intake.
 
 ## Requirements and evidence
 
@@ -14,6 +14,8 @@ Snapshot taken 2026-12-31 against f9bf9e0. The issue has one CI status comment a
 | Keep weekly coverage | Extend Dependabot to the adapter manifest and scratch Dockerfile. Keep weekly Actions and npm checks. Renovate would duplicate the active updater. |
 | Verify builds, lint, tests, security and deprecations | Run npm ci and npm audit in each root, npm run check, Node/Bun/Deno suites, archive and desktop probes with deprecations fatal, app builds and workflow linters. Hosted CI supplies native platform, credential and registry checks. |
 | Report blockers and preserve workarounds | Link upstream reports in the PR. Keep CRC and link checks in the extraction adapter and literal-path cleanup for temp. Verify with the archive and desktop probes. |
+
+The January recheck found new releases of zip.js, glob, minimatch, @isaacs/nonrecursive-glob-match and tar. The archive and desktop trees share glob 15.0.21. All four locks resolve minimatch 11.0.33 for compatible consumers. The cross-lock regression in `tests/ci-audit-regressions.test.js` failed with the previous Deno lock and verifies the npm integrity against Deno. The tables also record newer releases of ignore, lru-cache and plist outside their parents’ ranges and electron-to-chromium, which left the tree with Babel.
 
 ## Failure evidence
 

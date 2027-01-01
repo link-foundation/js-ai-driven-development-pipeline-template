@@ -80,9 +80,9 @@
     "temp": {
       "rimraf": "file:../../compat/temp-rimraf"
     },
-    "tar": "^8.2.3",
+    "tar": "^8.2.4",
     "electron-winstaller": "5.4.4",
-    "glob@>=9": "15.0.20",
-    "minimatch@>=7": "11.0.31"
+    "glob@>=9": "15.0.21",
+    "minimatch@>=7": "11.0.33"
   }
 }

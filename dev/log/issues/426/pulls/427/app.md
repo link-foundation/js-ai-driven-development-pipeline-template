@@ -68,7 +68,7 @@
 | @ionic/utils-stream | 3.1.7 | 3.1.7 | 3.1.7 | — |
 | @ionic/utils-subprocess | 3.0.1 | 3.0.1 | 3.0.1 | — |
 | @ionic/utils-terminal | 2.3.5 | 2.3.5 | 2.3.5 | — |
-| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.14 | 1.1.14 | — |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.15 | 1.1.15 | — |
 | @jridgewell/gen-mapping | 0.3.13 | 0.3.13 | removed | — |
 | @jridgewell/remapping | 2.3.5 | 2.3.5 | removed | — |
 | @jridgewell/resolve-uri | 3.1.2 | 3.1.3 | removed | — |
@@ -211,7 +211,7 @@
 | electron-builder | 26.17.0 | 26.18.0 | 26.18.0 | — |
 | electron-builder-squirrel-windows | 26.17.0 | 26.18.0 | 26.18.0 | — |
 | electron-publish | 26.16.0 | 26.18.0 | 26.18.0 | — |
-| electron-to-chromium | 1.5.407 | 1.5.517 | removed | — |
+| electron-to-chromium | 1.5.407 | 1.5.518 | removed | — |
 | electron-winstaller | 5.4.0 | 5.4.4 | 5.4.4 | — |
 | elementtree | 0.1.7 | 0.1.7 | 0.1.7 | — |
 | emoji-regex | 8.0.0 | 11.0.0 | 8.0.0 | string-width ^8.0.0 |
@@ -241,7 +241,7 @@
 | get-intrinsic | 1.3.0 | 1.3.2 | 1.3.2 | — |
 | get-proto | 1.0.1 | 1.0.1 | 1.0.1 | — |
 | get-stream | 5.2.0 | 9.0.1 | 5.2.0 | cacheable-request ^5.1.0 |
-| glob | 15.0.14 | 15.0.20 | 15.0.20 | — |
+| glob | 15.0.14 | 15.0.21 | 15.0.21 | — |
 | global-agent | 4.1.6 | 4.1.11 | 4.1.11 | — |
 | globalthis | 1.0.4 | 1.0.4 | 1.0.4 | — |
 | gopd | 1.2.0 | 1.2.0 | 1.2.0 | — |
@@ -292,14 +292,14 @@
 | lodash | 4.18.1 | 4.18.1 | 4.18.1 | — |
 | loose-envify | 1.4.0 | 1.4.0 | removed | — |
 | lowercase-keys | 2.0.0 | 4.0.1 | 2.0.0 | cacheable-request ^2.0.0, got ^2.0.0, responselike ^2.0.0 |
-| lru-cache | 5.1.1, 6.0.0 | 11.6.8 | 6.0.0 | hosted-git-info ^6.0.0 |
+| lru-cache | 5.1.1, 6.0.0 | 11.6.9 | 6.0.0 | hosted-git-info ^6.0.0 |
 | matcher | 4.0.0 | 7.0.0 | 4.0.0 | global-agent ^4.0.0 |
 | math-intrinsics | 1.1.0 | 1.1.0 | 1.1.0 | — |
 | mime | 2.6.0 | 4.1.2 | 2.6.0 | electron-publish ^2.5.2 |
 | mime-db | 1.52.0 | 1.54.0 | 1.52.0 | mime-types 1.52.0 |
 | mime-types | 2.1.35 | 3.0.2 | 2.1.35 | form-data ^2.1.35 |
 | mimic-response | 1.0.1, 3.1.0 | 4.0.0 | 1.0.1, 3.1.0 | clone-response ^1.0.0, decompress-response ^3.1.0 |
-| minimatch | 11.0.31, 3.1.5, 5.1.9 | 11.0.31 | 11.0.31, 3.1.5, 5.1.9 | @electron/asar ^11.0.1, @electron/universal ^9.0.3, app-builder-lib ^10.2.5, dir-compare ^3.0.5, filelist ^5.0.1, glob ^11.0.31 |
+| minimatch | 11.0.31, 3.1.5, 5.1.9 | 11.0.33 | 11.0.33, 3.1.5, 5.1.9 | @electron/asar ^11.0.1, @electron/universal ^9.0.3, app-builder-lib ^10.2.5, dir-compare ^3.0.5, filelist ^5.0.1, glob ^11.0.33 |
 | minimist | 1.2.8 | 1.2.8 | 1.2.8 | — |
 | mkdirp | 0.5.6 | 3.0.1 | 0.5.6 | temp ^0.5.1 |
 | ms | 2.1.3 | 2.1.3 | 2.1.3 | — |
@@ -326,7 +326,7 @@
 | picocolors | 1.1.1 | 1.1.1 | 1.1.1 | — |
 | picomatch | 4.0.4 | 4.0.7 | 4.0.7 | — |
 | pkijs | 3.4.1 | 4.0.1 | 3.4.3 | app-builder-lib ^3.4.0 |
-| plist | 3.1.0, 3.1.1 | 6.0.3 | 3.1.0, 3.1.1 | @capacitor/cli ^3.1.0, @electron/osx-sign ^3.0.5, @electron/universal ^3.1.0, app-builder-lib 3.1.0, native-run ^3.1.0, simple-plist ^3.0.5 |
+| plist | 3.1.0, 3.1.1 | 6.0.5 | 3.1.0, 3.1.1 | @capacitor/cli ^3.1.0, @electron/osx-sign ^3.0.5, @electron/universal ^3.1.0, app-builder-lib 3.1.0, native-run ^3.1.0, simple-plist ^3.0.5 |
 | postcss | 8.5.26 | 8.5.35 | 8.5.35 | — |
 | postject | 1.0.0-alpha.6 | 1.0.0-alpha.6 | 1.0.0-alpha.6 | — |
 | proc-log | 7.0.0 | 7.0.0 | 7.0.0 | — |
@@ -377,7 +377,7 @@
 | strip-ansi | 6.0.1 | 8.0.0 | 6.0.1 | @ionic/utils-terminal ^6.0.0, cliui ^6.0.1, string-width ^6.0.1, wrap-ansi ^6.0.0 |
 | sumchecker | 3.0.1 | 3.0.1 | 3.0.1 | — |
 | supports-color | 7.2.0 | 11.0.0 | 7.2.0 | chalk ^7.1.0 |
-| tar | 8.2.3 | 8.2.3 | 8.2.3 | — |
+| tar | 8.2.3 | 8.2.4 | 8.2.4 | — |
 | temp | 0.9.4 | 0.9.4 | 0.9.4 | — |
 | temp-file | 3.4.0 | 3.4.0 | 3.4.0 | — |
 | through2 | 4.0.2 | 5.0.15 | 4.0.2 | native-run ^4.0.2 |

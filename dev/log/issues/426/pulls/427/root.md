@@ -35,7 +35,7 @@
 | @humanfs/types | 0.15.0 | 0.16.0 | 0.15.0 | @humanfs/core ^0.15.0, @humanfs/node ^0.15.0 |
 | @humanwhocodes/module-importer | 1.0.1 | 1.0.1 | 1.0.1 | — |
 | @humanwhocodes/retry | 0.4.3 | 0.4.3 | 0.4.3 | — |
-| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.14 | 1.1.14 | — |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | 1.1.15 | 1.1.15 | — |
 | @keyv/bigmap | 1.3.1 | 6.2.0 | 1.3.1 | @cacheable/memory ^1.3.1 |
 | @keyv/serialize | 1.1.1 | 1.1.1 | 1.1.1 | — |
 | @manypkg/find-root | 3.1.0 | 3.1.0 | 3.1.0 | — |
@@ -107,7 +107,7 @@
 | human-id | 4.2.2 | 4.2.2 | 4.2.2 | — |
 | human-signals | 8.0.1 | 8.0.1 | 8.0.1 | — |
 | husky | 9.1.7 | 9.1.7 | 9.1.7 | — |
-| ignore | 5.3.2 | 7.0.18 | 5.3.2 | eslint ^5.2.0 |
+| ignore | 5.3.2 | 7.0.19 | 5.3.2 | eslint ^5.2.0 |
 | import-meta-resolve | 4.2.0 | 4.2.0 | 4.2.0 | — |
 | imurmurhash | 0.1.4 | 0.1.4 | 0.1.4 | — |
 | is-extglob | 2.1.1 | 2.1.1 | 2.1.1 | — |
@@ -142,7 +142,7 @@
 | log-update | 6.1.0 | 8.0.0 | removed | — |
 | meta-language | 0.46.0 | 0.46.0 | 0.46.0 | — |
 | mimic-function | 5.0.1 | 5.0.1 | removed | — |
-| minimatch | 11.0.31 | 11.0.31 | 11.0.31 | — |
+| minimatch | 11.0.31 | 11.0.33 | 11.0.33 | — |
 | ms | 2.1.3 | 2.1.3 | 2.1.3 | — |
 | natural-compare | 1.4.0 | 1.4.0 | 1.4.0 | — |
 | node-addon-api | 7.1.1 | 8.9.2 | 7.1.1 | node-pty ^7.1.0 |
